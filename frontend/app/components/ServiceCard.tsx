@@ -102,13 +102,26 @@ export default function ServiceCard({ service }: { service: ServiceQueue }) {
         [user.firstName, user.lastName].filter(Boolean).join(" ") ||
         email.split("@")[0];
 
+      // const profile = await getOrCreateProfileUser(
+      //   fullName,
+      //   email,
+      //   token
+      // );
+
+      // const ticket = await joinQueue(service.id, profile.id, token);
+
       const profile = await getOrCreateProfileUser(
         fullName,
         email,
         token
       );
 
-      const ticket = await joinQueue(service.id, profile.id, token);
+      const ticket = await joinQueue(
+        service.id,
+        profile.id,
+        token
+      );
+
       const assignedTicketId =
         ticket.ticketId || (ticket as { id?: string }).id;
 

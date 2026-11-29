@@ -4,9 +4,7 @@ import { useAuth } from "@clerk/nextjs";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-import Navbar from "@/app/components/Navbar";
 import ServicesList from "@/app/components/ServicesList";
-import ProfileSync from "@/app/components/ProfileSync";
 
 export default function ServicesPage() {
     const router = useRouter();
