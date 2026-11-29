@@ -1,5 +1,6 @@
-const QUEUE_API_URL = process.env.NEXT_PUBLIC_QUEUE_API_URL || "http://localhost:5087";
-const PROFILE_API_URL = process.env.NEXT_PUBLIC_PROFILE_API_URL || "http://localhost:5104";
+const QUEUE_API_URL = process.env.NEXT_PUBLIC_QUEUE_API_URL || "http://localhost:5001";
+
+const PROFILE_API_URL = process.env.NEXT_PUBLIC_PROFILE_API_URL || "http://localhost:5002";
 
 export async function fetchQueueApi(
   endpoint: string,
