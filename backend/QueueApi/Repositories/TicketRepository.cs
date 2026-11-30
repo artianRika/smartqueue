@@ -33,7 +33,7 @@ public class TicketRepository : ITicketRepository
             query = query.Where(x => x.TicketDate == ticketDate);
 
         return await query
-            .OrderBy(x => x.CreatedAt)
+            .OrderBy(x => x.SortOrder)
             .ThenBy(x => x.Number)
             .ToListAsync();
     }
@@ -81,6 +81,7 @@ public class TicketRepository : ITicketRepository
             QueueId = queueId,
             UserId = userId,
             Number = number,
+            SortOrder = number,
             TicketCode = $"{ticketPrefix}{number}",
             TicketDate = ticketDate,
             Status = TicketStatus.Waiting,
@@ -137,7 +138,7 @@ public class TicketRepository : ITicketRepository
                 WHERE "QueueId" = @queueId
                   AND "TicketDate" = @ticketDate
                   AND "Status" = 'Waiting'
-                ORDER BY "CreatedAt", "Number"
+                ORDER BY "SortOrder", "Number"
                 FOR UPDATE SKIP LOCKED
                 LIMIT 1
             )
@@ -202,6 +203,143 @@ public class TicketRepository : ITicketRepository
         return ticket;
     }
 
+    public async Task<Ticket?> PostponeAsync(Guid id)
+    {
+        const int spots = 3;
+
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
+        var statusValue = await DbCommands.ScalarAsync(
+            _context,
+            """
+            SELECT "Status"
+            FROM queue.tickets
+            WHERE "Id" = @id
+            FOR UPDATE
+            """,
+            ("id", id));
+
+        if (statusValue is not string status)
+        {
+            await transaction.CommitAsync();
+            return null;
+        }
+
+        if (status != nameof(TicketStatus.Waiting))
+            throw new ConflictException("Only a waiting ticket can be moved back in the queue.");
+
+        // Lock the tickets we may pass before rotating their order.
+        await DbCommands.ExecuteAsync(
+            _context,
+            """
+            SELECT t."Id"
+            FROM queue.tickets t
+            JOIN queue.tickets mine ON mine."Id" = @id
+            WHERE t."QueueId" = mine."QueueId"
+              AND t."TicketDate" = mine."TicketDate"
+              AND t."Status" = 'Waiting'
+              AND t."SortOrder" > mine."SortOrder"
+            ORDER BY t."SortOrder"
+            LIMIT @spots
+            FOR UPDATE
+            """,
+            ("id", id),
+            ("spots", spots));
+
+        // Park the group on a free range first. Postgres checks the unique order per row,
+        // so a direct rotation would collide with the keys still held by the other tickets.
+        await DbCommands.ExecuteAsync(
+            _context,
+            """
+            WITH mine AS (
+                SELECT "Id", "QueueId", "TicketDate", "SortOrder"
+                FROM queue.tickets
+                WHERE "Id" = @id
+            ),
+            behind AS (
+                SELECT t."Id"
+                FROM queue.tickets t
+                JOIN mine m
+                  ON t."QueueId" = m."QueueId"
+                 AND t."TicketDate" = m."TicketDate"
+                WHERE t."Status" = 'Waiting'
+                  AND t."SortOrder" > m."SortOrder"
+                ORDER BY t."SortOrder"
+                LIMIT @spots
+            )
+            UPDATE queue.tickets AS ticket
+            SET "SortOrder" = ticket."SortOrder" + 1000000000000
+            WHERE ticket."Id" = @id
+               OR ticket."Id" IN (SELECT "Id" FROM behind)
+            """,
+            ("id", id),
+            ("spots", spots));
+
+        var updated = await DbCommands.ExecuteAsync(
+            _context,
+            """
+            WITH mine AS (
+                SELECT "Id", "QueueId", "TicketDate", "SortOrder" - 1000000000000 AS "SortOrder"
+                FROM queue.tickets
+                WHERE "Id" = @id
+            ),
+            behind AS (
+                SELECT t."Id", t."SortOrder" - 1000000000000 AS "SortOrder"
+                FROM queue.tickets t
+                JOIN mine m
+                  ON t."QueueId" = m."QueueId"
+                 AND t."TicketDate" = m."TicketDate"
+                WHERE t."Id" <> m."Id"
+                  AND t."Status" = 'Waiting'
+                  AND t."SortOrder" > 1000000000000
+                ORDER BY t."SortOrder"
+                LIMIT @spots
+            ),
+            group_rows AS (
+                SELECT "Id", "SortOrder", 0 AS seq
+                FROM mine
+                UNION ALL
+                SELECT "Id", "SortOrder", ROW_NUMBER() OVER (ORDER BY "SortOrder")
+                FROM behind
+            ),
+            rotated AS (
+                SELECT g."Id",
+                       CASE
+                           WHEN g.seq = 0 THEN (
+                               SELECT last_row."SortOrder"
+                               FROM group_rows last_row
+                               ORDER BY last_row.seq DESC
+                               LIMIT 1
+                           )
+                           ELSE (
+                               SELECT previous_row."SortOrder"
+                               FROM group_rows previous_row
+                               WHERE previous_row.seq = g.seq - 1
+                           )
+                       END AS new_order
+                FROM group_rows g
+            )
+            UPDATE queue.tickets AS ticket
+            SET "SortOrder" = rotated.new_order
+            FROM rotated
+            WHERE ticket."Id" = rotated."Id"
+            """,
+            ("id", id),
+            ("spots", spots));
+
+        if (updated <= 1)
+            throw new ConflictException("This ticket is already at the end of the queue.");
+
+        _context.ChangeTracker.Clear();
+        var ticket = await _context.Tickets.FirstAsync(x => x.Id == id);
+
+        OutboxWriter.Add(_context, TicketEventTypes.TicketPostponed, ticket);
+        await RepositorySave.SaveChangesAsync(_context);
+        await transaction.CommitAsync();
+
+        return ticket;
+    }
+
     public Task<Ticket?> MarkNoShowAsync(Guid id)
     {
         return TransitionAsync(
@@ -234,8 +372,8 @@ public class TicketRepository : ITicketRepository
             x.QueueId == ticket.QueueId &&
             x.TicketDate == ticket.TicketDate &&
             x.Status == TicketStatus.Waiting &&
-            (x.CreatedAt < ticket.CreatedAt ||
-             (x.CreatedAt == ticket.CreatedAt && x.Number < ticket.Number)));
+            (x.SortOrder < ticket.SortOrder ||
+             (x.SortOrder == ticket.SortOrder && x.Number < ticket.Number)));
 
         return new TicketPositionResponse
         {

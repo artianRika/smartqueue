@@ -12,6 +12,7 @@ public interface ITicketRepository
     Task<Ticket?> StartServiceAsync(Guid id);
     Task<Ticket?> CompleteAsync(Guid id);
     Task<Ticket?> CancelAsync(Guid id);
+    Task<Ticket?> PostponeAsync(Guid id);
     Task<Ticket?> MarkNoShowAsync(Guid id);
     Task<TicketPositionResponse?> GetPositionAsync(Guid id);
 }

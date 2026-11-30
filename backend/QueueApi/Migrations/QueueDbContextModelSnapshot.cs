@@ -269,6 +269,9 @@ namespace QueueApi.Migrations
                     b.Property<DateTime?>("ServiceStartedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<long>("SortOrder")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -302,9 +305,14 @@ namespace QueueApi.Migrations
                     b.HasIndex("QueueId", "TicketDate", "Number")
                         .IsUnique();
 
+                    b.HasIndex("QueueId", "TicketDate", "SortOrder")
+                        .IsUnique();
+
                     b.ToTable("tickets", "queue", t =>
                         {
                             t.HasCheckConstraint("CK_tickets_number", "\"Number\" > 0");
+
+                            t.HasCheckConstraint("CK_tickets_sort_order", "\"SortOrder\" > 0");
                         });
                 });
 

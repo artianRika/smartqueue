@@ -133,11 +133,19 @@ public class QueueDbContext : DbContext
                 .IsRowVersion();
 
             entity.ToTable(t =>
+            {
                 t.HasCheckConstraint(
                     "CK_tickets_number",
                     "\"Number\" > 0"
-                )
-            );
+                );
+                t.HasCheckConstraint(
+                    "CK_tickets_sort_order",
+                    "\"SortOrder\" > 0"
+                );
+            });
+
+            entity.HasIndex(x => new { x.QueueId, x.TicketDate, x.SortOrder })
+                .IsUnique();
 
             entity.HasIndex(x => new { x.QueueId, x.Status, x.CreatedAt });
 

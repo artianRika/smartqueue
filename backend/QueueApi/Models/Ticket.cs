@@ -17,6 +17,9 @@ public class Ticket
     // Sequential prefix and number combinaiton within the queue
     public int Number { get; set; }
 
+    // Serving order within the queue day. Independent of Number so a visitor can move back without a new ticket.
+    public long SortOrder { get; set; }
+
     public string TicketCode { get; set; } = string.Empty;
 
     public DateOnly TicketDate { get; set; }

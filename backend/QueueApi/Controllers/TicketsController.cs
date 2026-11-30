@@ -159,6 +159,35 @@ public class TicketsController : ControllerBase
         return await TransitionForStaffAsync(id, () => _tickets.CancelAsync(id), allowOwner: true);
     }
 
+    // PATCH: api/tickets/{id}/postpone
+    [Authorize]
+    [HttpPatch("{id:guid}/postpone")]
+    public async Task<IActionResult> Postpone(Guid id)
+    {
+        var existing = await _tickets.GetByIdAsync(id);
+
+        if (existing is null)
+            return NotFound();
+
+        var queue = await _queues.GetByIdAsync(existing.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await this.RequireOwnerOrStaffForOrganizationAsync(
+            _profiles, existing.UserId, queue.OrganizationId);
+
+        if (forbidden is not null)
+            return forbidden;
+
+        var ticket = await _tickets.PostponeAsync(id);
+
+        if (ticket is null)
+            return NotFound();
+
+        return Ok(await MapTicketAsync(ticket));
+    }
+
     // PATCH: api/tickets/{id}/no-show
     [Authorize]
     [HttpPatch("{id:guid}/no-show")]

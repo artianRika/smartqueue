@@ -15,6 +15,7 @@ SmartQueue replaces physical waiting lines with digital tickets and a live queue
 - **Virtual queues:** Queues, counters, counter assignments, daily ticket numbers, ticket lifecycle.
 - **Concurrency control:** Atomic ticket numbering and `FOR UPDATE SKIP LOCKED` for call-next.
 - **Wait estimates:** Simple average based on recent completed tickets in the queue.
+- **Come Back Later:** `PATCH /api/tickets/{id}/postpone` moves a waiting ticket back up to 3 places without changing its number.
 - **Transactional outbox:** Ticket changes write to `queue.outbox_events` in the same transaction; QueueApi publishes to the Azure Service Bus `ticket-events` topic (emulator locally).
 - **NotificationWorker:** Consumes `ticket-events` / `notification-worker`, writes `processed_events` + `notifications` idempotently; pushes via Azure SignalR when `SignalR:ConnectionString` is set.
 - **SignalR negotiate:** `POST /api/signalr/negotiate` on QueueApi (503 if SignalR is not configured).
@@ -25,7 +26,6 @@ SmartQueue replaces physical waiting lines with digital tickets and a live queue
 
 - **Frontend wired to real APIs** (UI still uses mock data for queues/tickets).
 - **Browser SignalR client** for live ticket/queue updates.
-- **Come Back Later** ticket reordering.
 - **Cryptographic QR check-in** with secrets in Azure Key Vault.
 - **Automatic call timeouts** via scheduled Service Bus messages.
 - **Time slots & bookings.**
@@ -131,7 +131,7 @@ QueueApi and ProfileApi accept browser requests only from the origins in `Cors:A
 |---|---|
 | Public | `GET /api/queues`, `GET /api/queues/{id}`, wait-estimate, `GET /api/tickets/{id}`, position, counters list, ticket statuses, `/health` |
 | Any signed-in user with a ProfileApi profile | `POST /api/queues/{id}/tickets` (no `userId` body; profile comes from the Clerk `sub`) |
-| Ticket owner, or staff / OrganizationAdmin for that org, or global SuperAdmin | `PATCH /api/tickets/{id}/cancel` |
+| Ticket owner, or staff / OrganizationAdmin for that org, or global SuperAdmin | `PATCH /api/tickets/{id}/cancel`, `PATCH /api/tickets/{id}/postpone` |
 | Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue/counter mutations, assignments, call-next, start, complete, no-show |
 | Signed-in | `POST /api/signalr/negotiate?ticketId=&queueId=` (requires `SignalR:ConnectionString`) |
 

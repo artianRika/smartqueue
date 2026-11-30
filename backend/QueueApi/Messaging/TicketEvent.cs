@@ -10,6 +10,7 @@ public static class TicketEventTypes
     public const string TicketCompleted = "TicketCompleted";
     public const string TicketCancelled = "TicketCancelled";
     public const string TicketNoShow = "TicketNoShow";
+    public const string TicketPostponed = "TicketPostponed";
 }
 
 public record TicketEvent(

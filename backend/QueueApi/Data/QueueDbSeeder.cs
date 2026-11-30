@@ -183,6 +183,7 @@ public static class QueueDbSeeder
             UserId = userId,
             CounterId = counterId,
             Number = number,
+            SortOrder = number,
             TicketCode = $"{prefix}{number}",
             TicketDate = ticketDate,
             Status = status,
