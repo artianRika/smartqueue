@@ -131,7 +131,8 @@ QueueApi and ProfileApi accept browser requests only from the origins in `Cors:A
 |---|---|
 | Public | `GET /api/queues`, `GET /api/queues/{id}`, wait-estimate, `GET /api/tickets/{id}`, position, counters list, ticket statuses, `/health` |
 | Any signed-in user with a ProfileApi profile | `POST /api/queues/{id}/tickets` (no `userId` body; profile comes from the Clerk `sub`) |
-| Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue/counter mutations, assignments, call-next, start, complete, cancel, no-show |
+| Ticket owner, or staff / OrganizationAdmin for that org, or global SuperAdmin | `PATCH /api/tickets/{id}/cancel` |
+| Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue/counter mutations, assignments, call-next, start, complete, no-show |
 | Signed-in | `POST /api/signalr/negotiate?ticketId=&queueId=` (requires `SignalR:ConnectionString`) |
 
 Manual API check after signing in on the frontend (`/dashboard` can log a JWT):

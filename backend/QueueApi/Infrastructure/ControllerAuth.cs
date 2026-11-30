@@ -44,4 +44,21 @@ public static class ControllerAuth
 
         return null;
     }
+
+    public static async Task<IActionResult?> RequireOwnerOrStaffForOrganizationAsync(
+        this ControllerBase controller,
+        IProfileLookup profiles,
+        Guid ticketUserId,
+        Guid organizationId)
+    {
+        var profileResult = await controller.RequireProfileAsync(profiles);
+
+        if (profileResult.Result is not null)
+            return profileResult.Result;
+
+        if (profileResult.Value!.Id == ticketUserId)
+            return null;
+
+        return await controller.RequireStaffForOrganizationAsync(profiles, organizationId);
+    }
 }

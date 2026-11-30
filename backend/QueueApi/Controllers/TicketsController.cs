@@ -156,7 +156,7 @@ public class TicketsController : ControllerBase
     [HttpPatch("{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id)
     {
-        return await TransitionForStaffAsync(id, () => _tickets.CancelAsync(id));
+        return await TransitionForStaffAsync(id, () => _tickets.CancelAsync(id), allowOwner: true);
     }
 
     // PATCH: api/tickets/{id}/no-show
@@ -169,7 +169,8 @@ public class TicketsController : ControllerBase
 
     private async Task<IActionResult> TransitionForStaffAsync(
         Guid ticketId,
-        Func<Task<Ticket?>> transition)
+        Func<Task<Ticket?>> transition,
+        bool allowOwner = false)
     {
         var existing = await _tickets.GetByIdAsync(ticketId);
 
@@ -181,7 +182,10 @@ public class TicketsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = allowOwner
+            ? await this.RequireOwnerOrStaffForOrganizationAsync(
+                _profiles, existing.UserId, queue.OrganizationId)
+            : await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
