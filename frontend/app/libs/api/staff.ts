@@ -1,6 +1,35 @@
 import { fetchQueueApi } from "./client";
 import { getTicket } from "./tickets";
-import type { StaffQueueData, Ticket, QRCheckInResult } from "../types";
+import type {
+  StaffQueueData,
+  Ticket,
+  QRCheckInResult,
+  CounterAssignment,
+} from "../types";
+
+export async function getActiveCounterAssignment(
+  staffUserId: string,
+  token: string
+): Promise<CounterAssignment | null> {
+  const res = await fetchQueueApi(
+    `/api/counter-assignments/active?staffUserId=${encodeURIComponent(staffUserId)}`,
+    {},
+    token
+  );
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  if (!res.ok) {
+    const errorText = await res.text();
+    throw new Error(
+      `Failed to fetch counter assignment: ${errorText || res.statusText}`
+    );
+  }
+
+  return (await res.json()) as CounterAssignment;
+}
 
 export async function getStaffQueue(counterId: string): Promise<StaffQueueData> {
   const counterRes = await fetchQueueApi(`/api/counters/${counterId}`);

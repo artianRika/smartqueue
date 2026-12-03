@@ -1,5 +1,18 @@
 export type QueueStatus = "open" | "paused";
-export type UserRole = "Customer" | "Staff" | "Admin";
+export type UserRole =
+  | "Visitor"
+  | "Staff"
+  | "OrganizationAdmin"
+  | "SuperAdmin";
+
+export interface CounterAssignment {
+  id: string;
+  counterId: string;
+  staffUserId: string;
+  staffName: string | null;
+  assignedAt: string;
+  endedAt: string | null;
+}
 
 export interface UserProfile {
   id: string;
