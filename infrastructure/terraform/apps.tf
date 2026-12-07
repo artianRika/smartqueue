@@ -8,7 +8,7 @@ locals {
 }
 
 resource "azurerm_key_vault" "staging" {
-  name                       = "kv-sq-stg-${var.name_suffix}"
+  name                       = "kv-sq-mvp-${var.name_suffix}"
   location                   = azurerm_resource_group.staging.location
   resource_group_name        = azurerm_resource_group.staging.name
   tenant_id                  = data.azurerm_client_config.current.tenant_id
@@ -75,7 +75,7 @@ resource "azurerm_container_app" "api" {
   }
 
   template {
-    min_replicas = 1
+    min_replicas = 0
     max_replicas = 1
 
     container {

@@ -1,4 +1,4 @@
-# Azure staging foundation
+# SmartQueue Azure MVP
 
 Terraform creates a resource group, Basic Azure Container Registry, Log
 Analytics workspace, Container Apps environment, and private PostgreSQL 17
@@ -12,7 +12,9 @@ With the Azure CLI and Terraform 1.11 or later installed, run from the repositor
 ```bash
 az login
 az account set --subscription '<subscription-id>'
+az provider register --namespace Microsoft.App --wait
 export TF_VAR_subscription_id='<subscription-id>'
+export TF_VAR_location='<allowed-region-code>'
 export TF_VAR_name_suffix='<unique-suffix>'
 read -rs -p 'Staging PostgreSQL admin password: ' TF_VAR_postgresql_admin_password
 export TF_VAR_postgresql_admin_password
@@ -21,11 +23,21 @@ terraform -chdir=infrastructure/terraform validate
 terraform -chdir=infrastructure/terraform plan
 ```
 
-Replace the placeholders before running the commands. The suffix must be 4 to
-10 lowercase letters or digits and make the registry name globally unique.
+Replace the placeholders before running the commands. For Azure for Students,
+choose a region allowed by your subscription that offers Container Apps
+Consumption and PostgreSQL Flexible Server B1ms. Poland Central
+(`polandcentral`) worked for SmartQueue's PostgreSQL B1ms deployment. Choose 4 to 10
+lowercase letters or digits for the suffix so the registry name is globally unique.
 Review the subscription, region, planned resources, and Azure charges before
 applying the plan. Keep local state out of Git and configure shared state before
 multiple people or CI manage this deployment.
+
+After a failed apply, wait for Azure operations to finish before generating a
+fresh plan. If Key Vault creation failed during polling, check whether Azure
+created the vault and import it if it exists outside Terraform state. If
+PostgreSQL reports a missing delegated subnet, confirm the subnet has reached
+`Succeeded` before retrying. When starting over after deleting the resource
+group, use a fresh suffix to avoid reusing a soft-deleted vault name.
 
 Terraform passes the PostgreSQL admin password through a write-only field.
 Use a unique password from your password manager and keep it available for
@@ -58,6 +70,10 @@ Vault and a managed identity that can pull registry images and read vault secret
    api_urls` and check `/health` and `/api/queues` on QueueApi. Check
    `/health` on ProfileApi.
 
-Each API starts with one running replica, 0.5 vCPU, and 1 GiB RAM. Keep the
-replica limit at one while each API applies migrations on startup. ProfileApi
-must finish migrating before QueueApi can serve requests that read profile data.
+Each API scales between zero and one replica with 0.5 vCPU and 1 GiB RAM per
+replica. The first request after inactivity may take longer while the app starts.
+Keep the replica limit at one while each API applies migrations on startup.
+ProfileApi must finish migrating before QueueApi can serve requests that read
+profile data. Once Service Bus is configured, QueueApi's outbox publisher only
+runs while the API is up. Revisit its minimum replica count if the demo requires
+continuous outbox delivery.

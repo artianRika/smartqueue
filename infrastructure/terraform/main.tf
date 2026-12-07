@@ -15,10 +15,10 @@ provider "azurerm" {
 }
 
 locals {
-  name = "smartqueue-staging-${var.name_suffix}"
+  name = "smartqueue-mvp-${var.name_suffix}"
   tags = {
     project     = "smartqueue"
-    environment = "staging"
+    environment = "mvp"
   }
 }
 
@@ -29,7 +29,7 @@ resource "azurerm_resource_group" "staging" {
 }
 
 resource "azurerm_container_registry" "staging" {
-  name                = "smartqueuestaging${var.name_suffix}"
+  name                = "smartqueuemvp${var.name_suffix}"
   resource_group_name = azurerm_resource_group.staging.name
   location            = azurerm_resource_group.staging.location
   sku                 = "Basic"
