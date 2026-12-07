@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import type { Ticket } from "@/app/libs/types";
 import { moveBackTicket, cancelTicket } from "../libs/api/tickets";
+import { useNotification } from "./notifications/NotificationProvider";
 
 interface ActiveTicketViewProps {
   initialTicket: Ticket;
@@ -13,33 +14,60 @@ interface ActiveTicketViewProps {
 export default function ActiveTicketView({ initialTicket }: ActiveTicketViewProps) {
   const router = useRouter();
   const { getToken } = useAuth();
+  const { notify } = useNotification();
   const [ticket, setTicket] = useState<Ticket>(initialTicket);
   const [busy, setBusy] = useState(false);
 
   async function handleMoveBack() {
-    setBusy(true);
-    try {
-      const token = await getToken();
-      const updated = await moveBackTicket(ticket.id, token);
-      setTicket(updated);
-    } catch (error) {
-      console.error("Failed to move back in queue", error);
-    } finally {
-      setBusy(false);
-    }
-  }
+  setBusy(true);
+  try {
+    const token = await getToken();
+    const updated = await moveBackTicket(ticket.id, token);
+    setTicket(updated);
 
-  async function handleLeaveQueue() {
-    setBusy(true);
-    try {
-      const token = await getToken();
-      await cancelTicket(ticket.id, token);
-      router.push("/services");
-    } catch (error) {
-      console.error("Failed to leave queue", error);
-      setBusy(false);
-    }
+    notify(
+      "success",
+      "Position updated",
+      "You have been moved 3 spots back in the queue."
+    );
+  } catch (error) {
+    console.error("Failed to move back in queue", error);
+
+    notify(
+      "error",
+      "Unable to update position",
+      error instanceof Error ? error.message : "Please try again."
+    );
+  } finally {
+    setBusy(false);
   }
+}
+
+async function handleLeaveQueue() {
+  setBusy(true);
+  try {
+    const token = await getToken();
+    await cancelTicket(ticket.id, token);
+
+    notify(
+      "success",
+      "Queue left",
+      "You have successfully left the queue."
+    );
+
+    router.push("/services");
+  } catch (error) {
+    console.error("Failed to leave queue", error);
+
+    notify(
+      "error",
+      "Unable to leave queue",
+      error instanceof Error ? error.message : "Please try again."
+    );
+
+    setBusy(false);
+  }
+}
 
   const isCalled = ticket.status === "Called";
   const isCompleted = ticket.status === "Completed";
