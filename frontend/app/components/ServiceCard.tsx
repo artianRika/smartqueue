@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth, useUser } from "@clerk/nextjs";
 import { getOrCreateProfileUser } from "@/app/libs/api/auth";
+import { fetchQueueApi } from "@/app/libs/api/client";
 import { joinQueue } from "../libs/api/queues";
 import type { ServiceQueue } from "@/app/libs/types";
 
@@ -37,13 +38,10 @@ export default function ServiceCard({ service }: { service: ServiceQueue }) {
 
       try {
         const token = await getToken();
-        const res = await fetch(
-          `http://localhost:5001/api/tickets/${storedTicketId}`,
-          {
-            headers: {
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-          }
+        const res = await fetchQueueApi(
+          `/api/tickets/${storedTicketId}`,
+          undefined,
+          token
         );
 
         if (res.ok) {

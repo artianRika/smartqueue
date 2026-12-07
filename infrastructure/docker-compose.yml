@@ -102,6 +102,7 @@ services:
       args:
         NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY}
         NEXT_PUBLIC_PROFILE_API_URL: ${NEXT_PUBLIC_PROFILE_API_URL}
+        NEXT_PUBLIC_QUEUE_API_URL: ${NEXT_PUBLIC_QUEUE_API_URL:-http://localhost:5001}
     ports:
         - "3000:3000"
     environment:
