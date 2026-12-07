@@ -1,10 +1,10 @@
 terraform {
-  required_version = ">= 1.8, < 2.0"
+  required_version = ">= 1.11, < 2.0"
 
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 4.0"
+      version = ">= 4.26, < 5.0"
     }
   }
 }
@@ -52,5 +52,11 @@ resource "azurerm_container_app_environment" "staging" {
   location                   = azurerm_resource_group.staging.location
   logs_destination           = "log-analytics"
   log_analytics_workspace_id = azurerm_log_analytics_workspace.staging.id
+  infrastructure_subnet_id   = azurerm_subnet.container_apps.id
   tags                       = local.tags
+
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+  }
 }

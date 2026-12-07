@@ -1,18 +1,21 @@
 # Azure staging foundation
 
 Terraform creates a resource group, Basic Azure Container Registry, Log
-Analytics workspace, and Container Apps environment. The default region is
+Analytics workspace, Container Apps environment, and private PostgreSQL 17
+server with one `smartqueue` database. The default region is
 West Europe. Choose a different region if your subscription requires it.
 
 ## Preview the changes
 
-With the Azure CLI and Terraform installed, run from the repository root.
+With the Azure CLI and Terraform 1.11 or later installed, run from the repository root.
 
 ```bash
 az login
 az account set --subscription '<subscription-id>'
 export TF_VAR_subscription_id='<subscription-id>'
 export TF_VAR_name_suffix='<unique-suffix>'
+read -rs -p 'Staging PostgreSQL admin password: ' TF_VAR_postgresql_admin_password
+export TF_VAR_postgresql_admin_password
 terraform -chdir=infrastructure/terraform init
 terraform -chdir=infrastructure/terraform validate
 terraform -chdir=infrastructure/terraform plan
@@ -24,5 +27,37 @@ Review the subscription, region, planned resources, and Azure charges before
 applying the plan. Keep local state out of Git and configure shared state before
 multiple people or CI manage this deployment.
 
-The next step adds PostgreSQL and deploys ProfileApi and QueueApi as separate
-Container Apps. The foundation itself creates no API endpoints.
+Terraform passes the PostgreSQL admin password through a write-only field.
+Use a unique password from your password manager and keep it available for
+apply. Increment the write-only password version when rotating it.
+
+The database uses a Burstable B1ms instance with 32 GiB of storage and has public
+network access disabled. The Container Apps environment and database use separate
+subnets in the same virtual network. If you already applied the earlier
+foundation, review the plan carefully because adding a subnet replaces the
+Container Apps environment.
+
+## Deploy the APIs
+
+Apply the foundation with `deploy_apis = false` first. It also creates Key
+Vault and a managed identity that can pull registry images and read vault secrets.
+
+1. Build the two API images using the `backend` directory as the Docker build
+   context. Push them to the registry as `profile-api` and `queue-api` with
+   the same release tag.
+2. In Key Vault, add `profile-api-database` and `queue-api-database` as
+   PostgreSQL connection strings. Use the private PostgreSQL hostname, database
+   `smartqueue`, and `SSL Mode=VerifyFull`. The API logins need permission to
+   run their startup migrations. QueueApi also needs read access to the profile
+   schema. The account adding secrets needs the Key Vault Secrets Officer role
+   on the staging vault.
+3. Set `TF_VAR_deploy_apis=true`, `TF_VAR_api_image_tag` to the pushed tag, and
+   `TF_VAR_clerk_authority` to the staging Clerk issuer. Review the plan before
+   applying. The apps expose HTTPS endpoints publicly, so use synthetic data.
+4. Read the API URLs with `terraform -chdir=infrastructure/terraform output
+   api_urls` and check `/health` and `/api/queues` on QueueApi. Check
+   `/health` on ProfileApi.
+
+Each API starts with one running replica, 0.5 vCPU, and 1 GiB RAM. Keep the
+replica limit at one while each API applies migrations on startup. ProfileApi
+must finish migrating before QueueApi can serve requests that read profile data.
