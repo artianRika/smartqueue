@@ -106,6 +106,27 @@ builder.Services.AddScoped<
 
 var app = builder.Build();
 
+if (args.Contains("--bootstrap-superadmin"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ProfileDbContext>();
+    await SuperAdminBootstrap.PromoteAsync(
+        db,
+        app.Configuration["Bootstrap:SuperAdminClerkUserId"],
+        app.Configuration["Bootstrap:ClerkSecretKey"]);
+    app.Logger.LogInformation("The designated SuperAdmin profile is ready.");
+    return;
+}
+
+if (args.Contains("--seed-demo"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<ProfileDbContext>();
+    await DemoDbSeeder.SeedAsync(db, app.Configuration["DemoSeed:StaffClerkUserId"]);
+    app.Logger.LogInformation("Demo organization and staff membership are ready.");
+    return;
+}
+
 // Seeder
 if (args.Contains("--seed"))
 {

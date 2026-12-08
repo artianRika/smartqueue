@@ -26,6 +26,7 @@ resource "azurerm_subnet" "postgresql" {
   resource_group_name  = azurerm_resource_group.staging.name
   virtual_network_name = azurerm_virtual_network.staging.name
   address_prefixes     = ["10.40.1.0/28"]
+  service_endpoints    = ["Microsoft.Storage"]
 
   delegation {
     name = "postgresql"
@@ -55,6 +56,7 @@ resource "azurerm_postgresql_flexible_server" "staging" {
   resource_group_name               = azurerm_resource_group.staging.name
   location                          = azurerm_resource_group.staging.location
   version                           = "17"
+  zone                              = "2"
   sku_name                          = "B_Standard_B1ms"
   storage_mb                        = 32768
   administrator_login               = "smartqueueadmin"

@@ -70,10 +70,68 @@ Vault and a managed identity that can pull registry images and read vault secret
    api_urls` and check `/health` and `/api/queues` on QueueApi. Check
    `/health` on ProfileApi.
 
-Each API scales between zero and one replica with 0.5 vCPU and 1 GiB RAM per
-replica. The first request after inactivity may take longer while the app starts.
+Before messaging is enabled, each API scales between zero and one replica
+with 0.5 vCPU and 1 GiB RAM per replica. The first request after inactivity
+may take longer while the app starts.
 Keep the replica limit at one while each API applies migrations on startup.
 ProfileApi must finish migrating before QueueApi can serve requests that read
-profile data. Once Service Bus is configured, QueueApi's outbox publisher only
-runs while the API is up. Revisit its minimum replica count if the demo requires
-continuous outbox delivery.
+profile data.
+
+## Provision messaging
+
+Set `deploy_service_bus = true` to add the Standard Service Bus namespace,
+the `ticket-events` topic, and the `notification-worker` subscription.
+Keep the existing API inputs enabled and use the same Terraform state so the
+next plan retains the deployed APIs. Standard has an hourly base charge, so
+review the plan and pricing before applying.
+
+Push updated `queue-api` and `notification-worker` images under the same new
+tag, then set `deploy_messaging_apps = true` and `messaging_image_tag` to that
+tag. Keep `api_image_tag` at the deployed ProfileApi tag. Review a fresh plan
+before applying.
+
+Terraform grants QueueApi send access to the topic and NotificationWorker
+receive access to its subscription through separate managed identities.
+NotificationWorker runs without ingress and uses the existing
+`queue-api-database` Key Vault secret. Both messaging services keep one
+replica running so the outbox and subscription can drain without HTTP traffic.
+
+## Seed the demo environment
+
+Use the demo jobs only for environments intended for synthetic data. The jobs
+are optional and run manually inside the same private network as the APIs.
+They add a demo organization with staffed, unstaffed, and paused queue
+scenarios. Re-running them keeps existing records and tickets. The QueueApi job
+fails if the demo assignment conflicts with an existing active assignment.
+
+1. Make sure both APIs have started and applied their database migrations.
+   Have the designated Clerk test account create a SmartQueue profile first.
+2. Push both API images with the new seed command under a dedicated tag.
+   Set `demo_seed_image_tag` to that tag and `demo_staff_clerk_user_id` to
+   the test account's Clerk user ID. Keep the existing API and messaging
+   settings when planning so the deployed apps remain in the configuration.
+3. After applying the plan, start `profile-api-demo-seed` from **Container Apps
+   Jobs** in Azure Portal and wait for its execution to succeed. Then start
+   `queue-api-demo-seed` and wait for it to succeed.
+4. Call QueueApi's `GET /api/queues` and look for **Demo Queue** and
+   **Paused Demo Queue**. Use a Clerk visitor test account to join the open
+   queue when checking notification delivery.
+
+## Bootstrap the first SuperAdmin
+
+Choose a Clerk account with a verified primary email. Add the secret key for
+that same Clerk instance to Key Vault as `clerk-bootstrap-secret-key`.
+After ProfileApi has applied its database migrations, push an image containing the
+bootstrap command, set `superadmin_bootstrap_image_tag` to that image tag, and set
+`superadmin_clerk_user_id` to the chosen account's Clerk ID. Keep the existing
+deployment inputs when planning.
+
+Apply the plan and manually run `profile-api-bootstrap-superadmin` once. The
+job creates the matching profile from Clerk if missing, promotes it in
+PostgreSQL, succeeds harmlessly if it is already a
+SuperAdmin, and rejects a different promotion if another SuperAdmin already
+exists. Confirm the role with `GET /api/userprofiles/me`, then omit the
+bootstrap image tag in the next plan to remove the job. The role stays in
+PostgreSQL. Remove the bootstrap secret from the vault when it is no longer
+needed. The existing API identity can read secrets in this vault, so keep the
+bootstrap key there only for the duration of the setup.

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -107,10 +108,24 @@ builder.Services.AddScoped<IQueueDailyCounterRepository, QueueDailyCounterReposi
 builder.Services.AddScoped<IProfileLookup, ProfileLookup>();
 
 var serviceBusConnectionString = builder.Configuration["ServiceBus:ConnectionString"];
+var serviceBusNamespace = builder.Configuration["ServiceBus:FullyQualifiedNamespace"];
+var serviceBusConfigured = !string.IsNullOrWhiteSpace(serviceBusConnectionString)
+    || !string.IsNullOrWhiteSpace(serviceBusNamespace);
 
-if (!string.IsNullOrWhiteSpace(serviceBusConnectionString))
+if (serviceBusConfigured)
 {
-    builder.Services.AddSingleton(new ServiceBusClient(serviceBusConnectionString));
+    builder.Services.AddSingleton(_ =>
+    {
+        if (!string.IsNullOrWhiteSpace(serviceBusConnectionString))
+            return new ServiceBusClient(serviceBusConnectionString);
+
+        var clientId = builder.Configuration["ServiceBus:ManagedIdentityClientId"];
+        var identity = string.IsNullOrWhiteSpace(clientId)
+            ? ManagedIdentityId.SystemAssigned
+            : ManagedIdentityId.FromUserAssignedClientId(clientId);
+
+        return new ServiceBusClient(serviceBusNamespace!, new ManagedIdentityCredential(identity));
+    });
     builder.Services.AddHostedService<OutboxPublisher>();
 }
 
@@ -123,16 +138,26 @@ if (!string.IsNullOrWhiteSpace(signalRConnectionString))
 
 var app = builder.Build();
 
-if (string.IsNullOrWhiteSpace(serviceBusConnectionString))
+if (!serviceBusConfigured)
 {
     app.Logger.LogWarning(
-        "ServiceBus:ConnectionString is not set. Outbox events will be stored but not published.");
+        "Service Bus is not configured. Outbox events will be stored but not published.");
 }
 
 if (string.IsNullOrWhiteSpace(signalRConnectionString))
 {
     app.Logger.LogWarning(
         "SignalR:ConnectionString is not set. POST /api/signalr/negotiate returns 503.");
+}
+
+if (args.Contains("--seed-demo"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<QueueDbContext>();
+    var profiles = scope.ServiceProvider.GetRequiredService<IProfileLookup>();
+    await DemoDbSeeder.SeedAsync(db, profiles, app.Configuration["DemoSeed:StaffClerkUserId"]);
+    app.Logger.LogInformation("Demo queues, counter, and staff assignment are ready.");
+    return;
 }
 
 if (args.Contains("--seed"))
