@@ -1,0 +1,151 @@
+name: Deploy backend to Azure
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Backend image or image group to publish
+        type: choice
+        required: true
+        options:
+          - all-backend
+          - messaging
+          - profile-api
+          - queue-api
+          - notification-worker
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: azure-deploy
+    concurrency:
+      group: smartqueue-azure-backend
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ACR_NAME: ${{ vars.ACR_NAME }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Select, build, and deploy backend images
+        env:
+          SELECTED_SERVICE: ${{ inputs.service }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          : "${ACR_NAME:?Set ACR_NAME on the azure-deploy environment}"
+          : "${AZURE_RESOURCE_GROUP:?Set AZURE_RESOURCE_GROUP on the azure-deploy environment}"
+
+          is_current_main() {
+            local current
+            current="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" || exit 1
+            [[ "$GITHUB_SHA" == "$current" ]]
+          }
+
+          if ! is_current_main; then
+            echo "Skipping an older main commit." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          registry="$(az acr show --name "$ACR_NAME" --query loginServer --output tsv)"
+          image_tag="sha-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          services=()
+          for service in profile-api queue-api notification-worker; do
+            case "$service" in
+              profile-api) project=ProfileApi ;;
+              queue-api) project=QueueApi ;;
+              notification-worker) project=NotificationWorker ;;
+            esac
+
+            if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              if [[ "$SELECTED_SERVICE" != "all-backend" && "$SELECTED_SERVICE" != "$service" ]] &&
+                 [[ "$SELECTED_SERVICE" != "messaging" || "$service" == "profile-api" ]]; then
+                continue
+              fi
+            else
+              app="$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" --name "$service" \
+                --query "join(' ', [properties.latestRevisionName || '-', properties.latestReadyRevisionName || '-', properties.template.containers[0].image || '-'])" --output tsv)"
+              read -r latest ready image <<< "$app"
+              tag="${image##*:}"
+              # Compare against what is deployed so a skipped push cannot hide an earlier change.
+              if [[ -n "$latest" && "$latest" == "$ready" && "$tag" =~ ^sha-([0-9a-f]{40})-[0-9]+-[0-9]+$ ]] &&
+                 git cat-file -e "${BASH_REMATCH[1]}^{commit}" 2>/dev/null; then
+                deployed="${BASH_REMATCH[1]}"
+                if git diff --quiet "$deployed" "$GITHUB_SHA" -- backend \
+                  ':(exclude)backend/ProfileApi/**' ':(exclude)backend/QueueApi/**' \
+                  ':(exclude)backend/NotificationWorker/**' &&
+                   git diff --quiet "$deployed" "$GITHUB_SHA" -- "backend/$project"; then
+                  continue
+                fi
+              fi
+            fi
+            services+=("$service")
+          done
+
+          if (( ${#services[@]} == 0 )); then
+            echo "No backend images need deployment." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          az acr login --name "$ACR_NAME"
+          for service in "${services[@]}"; do
+            case "$service" in
+              profile-api) project=ProfileApi ;;
+              queue-api) project=QueueApi ;;
+              notification-worker) project=NotificationWorker ;;
+            esac
+            docker build --platform linux/amd64 \
+              --file "backend/$project/Dockerfile" \
+              --tag "$registry/$service:$image_tag" backend
+          done
+
+          for service in "${services[@]}"; do
+            docker push "$registry/$service:$image_tag"
+          done
+
+          if ! is_current_main; then
+            echo "Images published. A newer main commit will handle deployment." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          printf 'Image tag: `%s`\n\n' "$image_tag" >> "$GITHUB_STEP_SUMMARY"
+          for service in "${services[@]}"; do
+            image="$registry/$service:$image_tag"
+            revision="$(az containerapp update --resource-group "$AZURE_RESOURCE_GROUP" \
+              --name "$service" --image "$image" --query properties.latestRevisionName --output tsv)"
+            ready=""
+            for attempt in {1..30}; do
+              ready="$(az containerapp show --resource-group "$AZURE_RESOURCE_GROUP" --name "$service" \
+                --query properties.latestReadyRevisionName --output tsv)"
+              if [[ -n "$revision" && "$revision" == "$ready" ]]; then
+                break
+              fi
+              sleep 10
+            done
+
+            if [[ -z "$revision" || "$revision" != "$ready" ]]; then
+              echo "Revision $revision did not become ready for $service." >&2
+              exit 1
+            fi
+            printf -- '- `%s` → `%s`\n' "$image" "$revision" >> "$GITHUB_STEP_SUMMARY"
+          done

@@ -127,11 +127,37 @@ bootstrap command, set `superadmin_bootstrap_image_tag` to that image tag, and s
 deployment inputs when planning.
 
 Apply the plan and manually run `profile-api-bootstrap-superadmin` once. The
-job creates the matching profile from Clerk if missing, promotes it in
-PostgreSQL, succeeds harmlessly if it is already a
-SuperAdmin, and rejects a different promotion if another SuperAdmin already
-exists. Confirm the role with `GET /api/userprofiles/me`, then omit the
-bootstrap image tag in the next plan to remove the job. The role stays in
-PostgreSQL. Remove the bootstrap secret from the vault when it is no longer
-needed. The existing API identity can read secrets in this vault, so keep the
-bootstrap key there only for the duration of the setup.
+job creates the matching profile from Clerk if missing and promotes it in
+PostgreSQL. It succeeds if the profile is already a SuperAdmin and rejects a
+different promotion if another SuperAdmin already exists. Confirm the role
+with `GET /api/userprofiles/me`. Keep the job configured if you need to run it
+again after initializing or restoring the database. Start it after migrations
+have finished.
+
+## Deploy backend images from GitHub Actions
+
+Pull requests run the existing CI build. When a change under `backend/`
+lands on `main`, the deployment workflow compares the code with each app's
+currently deployed commit. It builds the affected Docker images, tags them
+with the Git commit and workflow run, and pushes them to Azure Container
+Registry. It then updates the existing Azure Container Apps and waits for
+each new revision to become ready. App URLs stay stable.
+Use branch protection on `main` to require the PR build before merging.
+
+Terraform provisions the infrastructure and sets each app's initial image.
+GitHub Actions owns subsequent app image updates. Terraform preserves those
+image choices during later infrastructure changes. The seed and bootstrap
+jobs keep their own Terraform-managed tags.
+
+Before enabling the workflow, create the `azure-deploy` GitHub environment
+and restrict it to `main`. Set `ACR_NAME`, `AZURE_RESOURCE_GROUP`,
+`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` as
+environment variables. Configure a dedicated Azure identity with a GitHub OIDC
+federated credential for that environment. Grant it registry-scoped `Reader`
+and `AcrPush` permissions for the current RBAC registry, and `Container Apps
+Contributor` on each of the three existing backend apps.
+
+On the first automatic run, apps using older tags such as `mvp-2` get one
+baseline deployment. A manual run on `main` can deploy a single backend
+service, the messaging pair, or all three. The run summary records image
+tags and Azure revision names.
