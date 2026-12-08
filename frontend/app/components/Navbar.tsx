@@ -18,7 +18,7 @@ function NavbarContent() {
 
   const handleLogout = async () => {
     await signOut();
-    router.push("/auth?mode=signin");
+    router.push("/auth");
   };
 
   const isActive = (path: string) =>
@@ -84,17 +84,12 @@ function NavbarContent() {
               </>
             ) : isLoaded ? (
               <div className="flex items-center gap-3">
+
                 <Link
-                  href="/auth?mode=signin"
-                  className="text-sm font-medium text-gray-700 hover:text-blue-600 px-3 py-2"
-                >
-                  Sign in
-                </Link>
-                <Link
-                  href="/auth?mode=signup"
+                  href="/auth"
                   className="text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg transition"
                 >
-                  Sign up
+                  Log In
                 </Link>
               </div>
             ) : null}
@@ -154,19 +149,13 @@ function NavbarContent() {
             </>
           ) : (
             <div className="pt-2 flex flex-col gap-2">
-              <Link
-                href="/auth?mode=signin"
-                onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-center py-2 border border-gray-300 rounded-lg text-gray-700 font-medium"
-              >
-                Sign in
-              </Link>
+              
               <Link
                 href="/auth?mode=signup"
                 onClick={() => setMobileMenuOpen(false)}
                 className="w-full text-center py-2 bg-blue-600 text-white rounded-lg font-medium"
               >
-                Sign up
+                Log In
               </Link>
             </div>
           )}

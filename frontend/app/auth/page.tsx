@@ -1,75 +1,73 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
-import SignInForm from "@/app/components/SignInForm";
-import SignUpForm from "@/app/components/SignUpForm";
+import {
+  useAuth,
+  SignInButton,
+  SignUpButton,
+  UserButton,
+} from "@clerk/nextjs";
+import Link from "next/link";
 import { Ticket } from "lucide-react";
 
-function AuthContent() {
-  const searchParams = useSearchParams();
-  const [mode, setMode] = useState<"signin" | "signup">(
-    searchParams.get("mode") === "signup" ? "signup" : "signin"
-  );
-
-  useEffect(() => {
-    const queryMode = searchParams.get("mode");
-    if (queryMode === "signup" || queryMode === "signin") {
-      setMode(queryMode);
-    }
-  }, [searchParams]);
-
-  return (
-    <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-gray-200 p-8">
-      <div className="text-center mb-6">
-        <div className="inline-flex items-center justify-center p-3 bg-blue-50 text-blue-600 rounded-xl mb-3">
-          <Ticket className="h-7 w-7" />
-        </div>
-        <h1 className="text-2xl font-bold text-gray-900">SmartQueue</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          {mode === "signin"
-            ? "Sign in to manage your tickets"
-            : "Create an account to join queues remotely"}
-        </p>
-      </div>
-
-      {/* Mode Switcher */}
-      <div className="grid grid-cols-2 bg-gray-100 p-1 rounded-lg mb-6">
-        <button
-          type="button"
-          onClick={() => setMode("signin")}
-          className={`py-2 text-sm font-medium rounded-md transition cursor-pointer ${
-            mode === "signin"
-              ? "bg-white text-gray-900 shadow-sm"
-              : "text-gray-600 hover:text-gray-900"
-          }`}
-        >
-          Sign In
-        </button>
-        <button
-          type="button"
-          onClick={() => setMode("signup")}
-          className={`py-2 text-sm font-medium rounded-md transition cursor-pointer ${
-            mode === "signup"
-              ? "bg-white text-gray-900 shadow-sm"
-              : "text-gray-600 hover:text-gray-900"
-          }`}
-        >
-          Sign Up
-        </button>
-      </div>
-
-      {mode === "signin" ? <SignInForm /> : <SignUpForm />}
-    </div>
-  );
-}
-
 export default function AuthPage() {
+  const { isLoaded, isSignedIn } = useAuth();
+
+  if (!isLoaded) {
+    return (
+        <main className="flex min-h-screen items-center justify-center">
+          <p>Loading...</p>
+        </main>
+    );
+  }
+
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-gray-50 px-4 py-12">
-      <Suspense fallback={<div className="text-sm text-gray-500">Loading...</div>}>
-        <AuthContent />
-      </Suspense>
-    </div>
+      <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-gray-50 px-6">
+        <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 text-center shadow-sm">
+
+          <Ticket className="mx-auto mb-4 h-10 w-10 text-blue-600" />
+
+          <h1 className="mb-2 text-2xl font-bold text-gray-900">
+            SmartQueue
+          </h1>
+
+          <p className="mb-6 text-sm text-gray-500">
+            Manage your tickets and join queues remotely.
+          </p>
+
+          {!isSignedIn ? (
+              <div className="flex flex-col gap-3">
+                <SignInButton
+                    mode="modal"
+                    forceRedirectUrl="/services"
+                >
+                  <button className="cursor-pointer rounded-lg bg-blue-600 px-4 py-3 font-medium text-white hover:bg-blue-700">
+                    Sign In
+                  </button>
+                </SignInButton>
+
+                <SignUpButton
+                    mode="modal"
+                    forceRedirectUrl="/services"
+                >
+                  <button className="cursor-pointer rounded-lg border border-gray-300 px-4 py-3 font-medium text-gray-700 hover:bg-gray-100">
+                    Create Account
+                  </button>
+                </SignUpButton>
+              </div>
+          ) : (
+              <div className="flex items-center justify-center gap-4">
+                <Link
+                    href="/services"
+                    className="rounded-lg bg-blue-600 px-4 py-3 text-white"
+                >
+                  Go to Services
+                </Link>
+
+                <UserButton />
+              </div>
+          )}
+
+        </div>
+      </main>
   );
 }
