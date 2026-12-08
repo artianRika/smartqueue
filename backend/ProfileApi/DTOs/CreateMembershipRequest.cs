@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using ProfileApi.Models;
 
 namespace ProfileApi.DTOs;
@@ -5,5 +6,5 @@ namespace ProfileApi.DTOs;
 public record CreateMembershipRequest(
     Guid UserId,
     Guid OrganizationId,
-    UserRole Role
+    [Required] UserRole? Role
 );

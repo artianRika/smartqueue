@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using ProfileApi.DTOs;
 using ProfileApi.Models;
 using ProfileApi.Repositories.Interfaces;
@@ -146,8 +148,8 @@ public class OrganizationMembershipsController : ControllerBase
     public async Task<IActionResult> Create(
         [FromBody] CreateMembershipRequest request)
     {
-        if (!Enum.IsDefined(request.Role) ||
-            request.Role == UserRole.SuperAdmin)
+        if (request.Role is not UserRole role ||
+            !Enum.IsDefined(role) || role == UserRole.SuperAdmin)
         {
             return BadRequest("Invalid organization role.");
         }
@@ -161,7 +163,7 @@ public class OrganizationMembershipsController : ControllerBase
 
         if (!isSuperAdmin)
         {
-            if (request.Role != UserRole.Staff)
+            if (role != UserRole.Staff)
                 return Forbid();
 
             if (!await CanManageOrganizationAsync(request.OrganizationId))
@@ -185,11 +187,22 @@ public class OrganizationMembershipsController : ControllerBase
         {
             UserId = request.UserId,
             OrganizationId = request.OrganizationId,
-            Role = request.Role,
+            Role = role,
             CreatedAt = DateTime.UtcNow
         };
 
-        await _repository.CreateAsync(membership);
+        try
+        {
+            await _repository.CreateAsync(membership);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_organization_memberships_UserId_OrganizationId"
+            })
+        {
+            return Conflict("User already belongs to this organization.");
+        }
 
         var created = await _repository.GetByIdAsync(membership.Id);
 
@@ -210,15 +223,15 @@ public class OrganizationMembershipsController : ControllerBase
         if (!await IsSuperAdminAsync())
             return Forbid();
 
-        if (!Enum.IsDefined(request.Role) ||
-            request.Role == UserRole.SuperAdmin)
+        if (request.Role is not UserRole role ||
+            !Enum.IsDefined(role) || role == UserRole.SuperAdmin)
         {
             return BadRequest("Invalid organization role.");
         }
 
         var updated = await _repository.UpdateRoleAsync(
             id,
-            request.Role);
+            role);
 
         return updated ? NoContent() : NotFound();
     }

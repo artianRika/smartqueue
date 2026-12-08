@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using ProfileApi.DTOs;
 using ProfileApi.Models;
 using ProfileApi.Repositories.Interfaces;
@@ -81,7 +83,27 @@ public class UserProfilesController : ControllerBase
             CreatedAt = DateTime.UtcNow
         };
 
-        var created = await _repository.CreateAsync(profile);
+        UserProfile created;
+        try
+        {
+            created = await _repository.CreateAsync(profile);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_user_profiles_ClerkUserId"
+            })
+        {
+            return Conflict("Profile already exists.");
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            {
+                SqlState: PostgresErrorCodes.UniqueViolation,
+                ConstraintName: "IX_user_profiles_Email"
+            })
+        {
+            return Conflict("A profile already uses this email.");
+        }
 
         return CreatedAtAction(
             nameof(GetMe),

@@ -129,11 +129,14 @@ QueueApi and ProfileApi accept browser requests only from the origins in `Cors:A
 
 | Access | Endpoints |
 |---|---|
-| Public | `GET /api/queues`, `GET /api/queues/{id}`, wait-estimate, `GET /api/tickets/{id}`, position, counters list, ticket statuses, `/health` |
+| Public | `GET /health` |
+| Signed-in | Queue list, queue details, wait estimate, counter list and details, ticket statuses |
 | Any signed-in user with a ProfileApi profile | `POST /api/queues/{id}/tickets` (no `userId` body; profile comes from the Clerk `sub`) |
-| Ticket owner, or staff / OrganizationAdmin for that org, or global SuperAdmin | `PATCH /api/tickets/{id}/cancel`, `PATCH /api/tickets/{id}/postpone` |
-| Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue/counter mutations, assignments, call-next, start, complete, no-show |
-| Signed-in | `POST /api/signalr/negotiate?ticketId=&queueId=` (requires `SignalR:ConnectionString`) |
+| Ticket owner, or staff / OrganizationAdmin for that org, or global SuperAdmin | Ticket details, position, cancel, postpone |
+| Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue ticket list, daily counters, open or close queues and counters, call-next, start, complete, no-show, lookup of a counter's active assignment |
+| OrganizationAdmin for that org, or global SuperAdmin | Create, update, and delete queues and counters, list counter assignments |
+| Assigned staff or staff assigning themselves, OrganizationAdmin for that org, or global SuperAdmin | Look up, create, or end a specific staff member's assignment |
+| Signed-in with a profile | `POST /api/signalr/negotiate?ticketId=&queueId=` requires `SignalR:ConnectionString`. Ticket and queue subscriptions use the corresponding permissions above. |
 
 Manual API check after signing in on the frontend (`/dashboard` can log a JWT):
 

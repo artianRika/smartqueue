@@ -48,6 +48,7 @@ public class TicketRepository : ITicketRepository
     public async Task<Ticket> CreateAsync(Guid queueId, Guid userId, string ticketPrefix)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync();
+        await RequireOpenQueueAsync(queueId);
 
         var now = DateTime.UtcNow;
         var ticketDate = DateOnly.FromDateTime(now);
@@ -99,19 +100,29 @@ public class TicketRepository : ITicketRepository
     public async Task<Ticket?> CallNextAsync(Guid counterId, Guid queueId)
     {
         await using var transaction = await _context.Database.BeginTransactionAsync();
+        await RequireOpenQueueAsync(queueId);
 
         var lockedCounter = await DbCommands.ScalarAsync(
             _context,
             """
-            SELECT "Id"
+            SELECT "IsOpen"
             FROM queue.counters
-            WHERE "Id" = @counterId
+            WHERE "Id" = @counterId AND "QueueId" = @queueId
             FOR UPDATE
             """,
-            ("counterId", counterId));
+            ("counterId", counterId),
+            ("queueId", queueId));
 
-        if (lockedCounter is not Guid)
+        if (lockedCounter is not bool counterIsOpen)
             return null;
+
+        if (!counterIsOpen)
+            throw new ConflictException("Counter is closed.");
+
+        var calledAt = DateTime.UtcNow;
+        var ticketDate = DateOnly.FromDateTime(calledAt);
+
+        await ExpirePreviousDaysAsync(queueId, ticketDate);
 
         var hasActiveTicket = await _context.Tickets.AnyAsync(x =>
             x.CounterId == counterId &&
@@ -119,11 +130,6 @@ public class TicketRepository : ITicketRepository
 
         if (hasActiveTicket)
             throw new ConflictException("This counter already has a ticket in progress.");
-
-        var calledAt = DateTime.UtcNow;
-        var ticketDate = DateOnly.FromDateTime(calledAt);
-
-        await ExpirePreviousDaysAsync(queueId, ticketDate);
 
         var ticketIdValue = await DbCommands.ScalarAsync(
             _context,
@@ -381,6 +387,23 @@ public class TicketRepository : ITicketRepository
             Status = ticket.Status,
             Position = ahead + 1
         };
+    }
+
+    private async Task RequireOpenQueueAsync(Guid queueId)
+    {
+        // A shared lock keeps the queue open until the transaction commits while allowing concurrent ticket work.
+        var queueIsOpen = await DbCommands.ScalarAsync(
+            _context,
+            """
+            SELECT "IsOpen"
+            FROM queue.queues
+            WHERE "Id" = @queueId
+            FOR SHARE
+            """,
+            ("queueId", queueId));
+
+        if (queueIsOpen is not true)
+            throw new ConflictException("Queue is closed or no longer exists.");
     }
 
     // Numbers reset daily, so tickets left open from an earlier day can no longer be served.
