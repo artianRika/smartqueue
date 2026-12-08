@@ -13,12 +13,12 @@ function NavbarContent() {
   const { isLoaded, isSignedIn, user } = useUser();
   const { signOut } = useClerk();
 
-  // Read role from Clerk publicMetadata (defaults to Customer)
-  const role = (user?.publicMetadata?.role as string) || "Customer";
+// TODO: Retrieve roles and memberships from ProfileApi.
+  const role: string = "Visitor";
 
   const handleLogout = async () => {
     await signOut();
-    router.push("/auth");
+    router.push("/");
   };
 
   const isActive = (path: string) =>
@@ -151,7 +151,7 @@ function NavbarContent() {
             <div className="pt-2 flex flex-col gap-2">
               
               <Link
-                href="/auth?mode=signup"
+                href="/auth"
                 onClick={() => setMobileMenuOpen(false)}
                 className="w-full text-center py-2 bg-blue-600 text-white rounded-lg font-medium"
               >
