@@ -1,3 +1,4 @@
+using Azure.Identity;
 using Azure.Messaging.ServiceBus;
 using Microsoft.EntityFrameworkCore;
 using NotificationWorker.Data;
@@ -11,11 +12,27 @@ builder.Services.AddDbContext<NotificationDbContext>(options =>
 builder.Services.AddScoped<TicketEventProcessor>();
 
 var serviceBusConnectionString = builder.Configuration["ServiceBus:ConnectionString"];
+var serviceBusNamespace = builder.Configuration["ServiceBus:FullyQualifiedNamespace"];
 
-if (string.IsNullOrWhiteSpace(serviceBusConnectionString))
-    throw new InvalidOperationException("ServiceBus:ConnectionString is missing.");
+if (string.IsNullOrWhiteSpace(serviceBusConnectionString)
+    && string.IsNullOrWhiteSpace(serviceBusNamespace))
+{
+    throw new InvalidOperationException(
+        "Set ServiceBus:ConnectionString or ServiceBus:FullyQualifiedNamespace.");
+}
 
-builder.Services.AddSingleton(new ServiceBusClient(serviceBusConnectionString));
+builder.Services.AddSingleton(_ =>
+{
+    if (!string.IsNullOrWhiteSpace(serviceBusConnectionString))
+        return new ServiceBusClient(serviceBusConnectionString);
+
+    var clientId = builder.Configuration["ServiceBus:ManagedIdentityClientId"];
+    var identity = string.IsNullOrWhiteSpace(clientId)
+        ? ManagedIdentityId.SystemAssigned
+        : ManagedIdentityId.FromUserAssignedClientId(clientId);
+
+    return new ServiceBusClient(serviceBusNamespace!, new ManagedIdentityCredential(identity));
+});
 builder.Services.AddHostedService<TicketEventConsumer>();
 
 var signalRConnectionString = builder.Configuration["SignalR:ConnectionString"];
