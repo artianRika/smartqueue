@@ -150,6 +150,16 @@ if (string.IsNullOrWhiteSpace(signalRConnectionString))
         "SignalR:ConnectionString is not set. POST /api/signalr/negotiate returns 503.");
 }
 
+if (args.Contains("--seed-demo"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<QueueDbContext>();
+    var profiles = scope.ServiceProvider.GetRequiredService<IProfileLookup>();
+    await DemoDbSeeder.SeedAsync(db, profiles, app.Configuration["DemoSeed:StaffClerkUserId"]);
+    app.Logger.LogInformation("Demo queues, counter, and staff assignment are ready.");
+    return;
+}
+
 if (args.Contains("--seed"))
 {
     if (!app.Environment.IsDevelopment())
