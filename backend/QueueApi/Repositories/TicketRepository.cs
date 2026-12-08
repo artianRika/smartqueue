@@ -22,27 +22,30 @@ public class TicketRepository : ITicketRepository
         TicketStatus? status,
         DateOnly? ticketDate)
     {
-        var query = _context.Tickets
-            .AsNoTracking()
-            .Where(x => x.QueueId == queueId);
+        var tickets = _context.Tickets.AsNoTracking().Where(x => x.QueueId == queueId);
+
+        if (ticketDate is not null)
+            tickets = tickets.Where(x => x.TicketDate == ticketDate);
+
+        var query = WithEffectiveStatus(tickets);
 
         if (status is not null)
             query = query.Where(x => x.Status == status);
 
-        if (ticketDate is not null)
-            query = query.Where(x => x.TicketDate == ticketDate);
-
-        return await query
-            .OrderBy(x => x.SortOrder)
-            .ThenBy(x => x.Number)
+        var results = await query
+            .OrderBy(x => x.Ticket.SortOrder)
+            .ThenBy(x => x.Ticket.Number)
             .ToListAsync();
+
+        return results.Select(ApplyEffectiveStatus).ToList();
     }
 
     public async Task<Ticket?> GetByIdAsync(Guid id)
     {
-        return await _context.Tickets
-            .AsNoTracking()
-            .FirstOrDefaultAsync(x => x.Id == id);
+        var result = await WithEffectiveStatus(_context.Tickets.AsNoTracking())
+            .FirstOrDefaultAsync(x => x.Ticket.Id == id);
+
+        return result is null ? null : ApplyEffectiveStatus(result);
     }
 
     public async Task<Ticket> CreateAsync(Guid queueId, Guid userId, string ticketPrefix)
@@ -194,14 +197,16 @@ public class TicketRepository : ITicketRepository
 
     public async Task<Ticket?> CancelAsync(Guid id)
     {
-        var ticket = await _context.Tickets.FirstOrDefaultAsync(x => x.Id == id);
+        var result = await WithEffectiveStatus(_context.Tickets)
+            .FirstOrDefaultAsync(x => x.Ticket.Id == id);
 
-        if (ticket is null)
+        if (result is null)
             return null;
 
-        if (ticket.Status is not (TicketStatus.Waiting or TicketStatus.Called))
+        if (result.Status is not (TicketStatus.Waiting or TicketStatus.Called))
             throw new ConflictException("Only a waiting or called ticket can be cancelled.");
 
+        var ticket = result.Ticket;
         ticket.Status = TicketStatus.Cancelled;
         OutboxWriter.Add(_context, TicketEventTypes.TicketCancelled, ticket);
         await RepositorySave.SaveChangesAsync(_context);
@@ -218,12 +223,14 @@ public class TicketRepository : ITicketRepository
         var statusValue = await DbCommands.ScalarAsync(
             _context,
             """
-            SELECT "Status"
+            SELECT CASE WHEN "TicketDate" < @today AND "Status" IN ('Waiting', 'Called')
+                        THEN 'Expired' ELSE "Status" END
             FROM queue.tickets
             WHERE "Id" = @id
             FOR UPDATE
             """,
-            ("id", id));
+            ("id", id),
+            ("today", DateOnly.FromDateTime(DateTime.UtcNow)));
 
         if (statusValue is not string status)
         {
@@ -417,6 +424,32 @@ public class TicketRepository : ITicketRepository
             .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Status, TicketStatus.Expired));
     }
 
+    private static IQueryable<TicketWithStatus> WithEffectiveStatus(IQueryable<Ticket> tickets)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        return tickets.Select(ticket => new TicketWithStatus
+        {
+            Ticket = ticket,
+            Status = ticket.TicketDate < today &&
+                (ticket.Status == TicketStatus.Waiting || ticket.Status == TicketStatus.Called)
+                    ? TicketStatus.Expired
+                    : ticket.Status
+        });
+    }
+
+    private static Ticket ApplyEffectiveStatus(TicketWithStatus result)
+    {
+        result.Ticket.Status = result.Status;
+        return result.Ticket;
+    }
+
+    private sealed class TicketWithStatus
+    {
+        public required Ticket Ticket { get; init; }
+        public required TicketStatus Status { get; init; }
+    }
+
     private async Task<Ticket?> TransitionAsync(
         Guid id,
         TicketStatus requiredStatus,
@@ -425,14 +458,16 @@ public class TicketRepository : ITicketRepository
         Action<Ticket> apply,
         string conflictMessage)
     {
-        var ticket = await _context.Tickets.FirstOrDefaultAsync(x => x.Id == id);
+        var result = await WithEffectiveStatus(_context.Tickets)
+            .FirstOrDefaultAsync(x => x.Ticket.Id == id);
 
-        if (ticket is null)
+        if (result is null)
             return null;
 
-        if (ticket.Status != requiredStatus)
+        if (result.Status != requiredStatus)
             throw new ConflictException(conflictMessage);
 
+        var ticket = result.Ticket;
         ticket.Status = nextStatus;
         apply(ticket);
         OutboxWriter.Add(_context, eventType, ticket);
