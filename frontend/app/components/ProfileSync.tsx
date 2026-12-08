@@ -83,7 +83,6 @@ export default function ProfileSync() {
 
                 if (!cancelled) {
                     lastSyncedUserId.current = currentUser.id;
-                    console.log("Profile synchronized successfully.");
                 }
             } catch (error) {
                 if (!cancelled) {
