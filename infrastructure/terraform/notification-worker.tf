@@ -73,7 +73,7 @@ resource "azurerm_container_app" "notification_worker" {
   }
 
   lifecycle {
-    ignore_changes = [secret]
+    ignore_changes = [secret, template[0].container[0].image]
   }
 
   depends_on = [

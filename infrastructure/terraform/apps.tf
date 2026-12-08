@@ -119,7 +119,7 @@ resource "azurerm_container_app" "api" {
   }
 
   lifecycle {
-    ignore_changes = [secret]
+    ignore_changes = [secret, template[0].container[0].image]
     precondition {
       condition     = var.api_image_tag != "" && startswith(var.clerk_authority, "https://")
       error_message = "Set an API image tag and an HTTPS Clerk authority before deploying the APIs."
