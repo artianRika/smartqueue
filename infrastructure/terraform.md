@@ -70,13 +70,12 @@ Vault and a managed identity that can pull registry images and read vault secret
    api_urls` and check `/health` and `/api/queues` on QueueApi. Check
    `/health` on ProfileApi.
 
-Each API scales between zero and one replica with 0.5 vCPU and 1 GiB RAM per
-replica. The first request after inactivity may take longer while the app starts.
+Before messaging is enabled, each API scales between zero and one replica
+with 0.5 vCPU and 1 GiB RAM per replica. The first request after inactivity
+may take longer while the app starts.
 Keep the replica limit at one while each API applies migrations on startup.
 ProfileApi must finish migrating before QueueApi can serve requests that read
-profile data. Once Service Bus is configured, QueueApi's outbox publisher only
-runs while the API is up. Revisit its minimum replica count if the demo requires
-continuous outbox delivery.
+profile data.
 
 ## Provision messaging
 
@@ -86,8 +85,13 @@ Keep the existing API inputs enabled and use the same Terraform state so the
 next plan retains the deployed APIs. Standard has an hourly base charge, so
 review the plan and pricing before applying.
 
-The namespace uses Microsoft Entra authentication. QueueApi and
-NotificationWorker currently expect a Service Bus connection string. Before
-connecting them to this namespace, add managed identity authentication and
-grant the publisher send access and the worker receive access. Deploy the
-worker separately without ingress.
+Push updated `queue-api` and `notification-worker` images under the same new
+tag, then set `deploy_messaging_apps = true` and `messaging_image_tag` to that
+tag. Keep `api_image_tag` at the deployed ProfileApi tag. Review a fresh plan
+before applying.
+
+Terraform grants QueueApi send access to the topic and NotificationWorker
+receive access to its subscription through separate managed identities.
+NotificationWorker runs without ingress and uses the existing
+`queue-api-database` Key Vault secret. Both messaging services keep one
+replica running so the outbox and subscription can drain without HTTP traffic.

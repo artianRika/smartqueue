@@ -5,6 +5,11 @@ locals {
     profile-api = "ConnectionStrings__ProfileDb"
     queue-api   = "ConnectionStrings__QueueDb"
   }
+  messaging_api_settings = var.deploy_messaging_apps ? {
+    ServiceBus__FullyQualifiedNamespace = local.service_bus_hostname
+    ServiceBus__ManagedIdentityClientId = azurerm_user_assigned_identity.messaging["queue-publisher"].client_id
+    ServiceBus__TopicName               = azurerm_servicebus_topic.ticket_events[0].name
+  } : {}
 }
 
 resource "azurerm_key_vault" "staging" {
@@ -49,8 +54,11 @@ resource "azurerm_container_app" "api" {
   tags                         = local.tags
 
   identity {
-    type         = "UserAssigned"
-    identity_ids = [azurerm_user_assigned_identity.apis.id]
+    type = "UserAssigned"
+    identity_ids = concat(
+      [azurerm_user_assigned_identity.apis.id],
+      each.key == "queue-api" && var.deploy_messaging_apps ? [azurerm_user_assigned_identity.messaging["queue-publisher"].id] : []
+    )
   }
 
   registry {
@@ -75,12 +83,12 @@ resource "azurerm_container_app" "api" {
   }
 
   template {
-    min_replicas = 0
+    min_replicas = each.key == "queue-api" && var.deploy_messaging_apps ? 1 : 0
     max_replicas = 1
 
     container {
       name   = each.key
-      image  = "${azurerm_container_registry.staging.login_server}/${each.key}:${var.api_image_tag}"
+      image  = "${azurerm_container_registry.staging.login_server}/${each.key}:${each.key == "queue-api" && var.deploy_messaging_apps ? var.messaging_image_tag : var.api_image_tag}"
       cpu    = 0.5
       memory = "1Gi"
 
@@ -92,6 +100,14 @@ resource "azurerm_container_app" "api" {
       env {
         name  = "Clerk__Authority"
         value = var.clerk_authority
+      }
+
+      dynamic "env" {
+        for_each = each.key == "queue-api" ? local.messaging_api_settings : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
 
       readiness_probe {
@@ -110,5 +126,5 @@ resource "azurerm_container_app" "api" {
     }
   }
 
-  depends_on = [azurerm_role_assignment.registry_pull, azurerm_role_assignment.database_secrets]
+  depends_on = [azurerm_role_assignment.registry_pull, azurerm_role_assignment.database_secrets, azurerm_role_assignment.service_bus_sender]
 }
