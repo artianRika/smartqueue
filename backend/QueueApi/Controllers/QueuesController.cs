@@ -10,35 +10,41 @@ using QueueApi.Services;
 namespace QueueApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/queues")]
 public class QueuesController : ControllerBase
 {
-    private static readonly Regex TicketPrefixPattern = new("^[A-Z]{1,10}$", RegexOptions.Compiled);
+    private static readonly Regex TicketPrefixPattern =
+        new("^[A-Z]{1,10}$", RegexOptions.Compiled);
 
     private readonly IQueueRepository _repository;
     private readonly IProfileLookup _profiles;
 
-    public QueuesController(IQueueRepository repository, IProfileLookup profiles)
+    public QueuesController(
+        IQueueRepository repository,
+        IProfileLookup profiles)
     {
         _repository = repository;
         _profiles = profiles;
     }
 
     // GET: api/queues?organizationId=
-    [AllowAnonymous]
     [HttpGet]
-    public async Task<IActionResult> GetAll([FromQuery] Guid? organizationId)
+    public async Task<IActionResult> GetAll(
+        [FromQuery] Guid? organizationId)
     {
         var queues = await _repository.GetAllAsync(organizationId);
-        var names = await _profiles.GetOrganizationNamesAsync(queues.Select(queue => queue.OrganizationId));
+
+        var names = await _profiles.GetOrganizationNamesAsync(
+            queues.Select(queue => queue.OrganizationId));
 
         return Ok(queues
-            .Select(queue => QueueResponse.From(queue, NameOrNull(names, queue.OrganizationId)))
+            .Select(queue => QueueResponse.From(
+                queue, NameOrNull(names, queue.OrganizationId)))
             .ToList());
     }
 
     // GET: api/queues/{id}
-    [AllowAnonymous]
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id)
     {
@@ -47,13 +53,13 @@ public class QueuesController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var organizationName = await _profiles.GetOrganizationNameAsync(queue.OrganizationId);
+        var organizationName = await _profiles
+            .GetOrganizationNameAsync(queue.OrganizationId);
 
         return Ok(QueueResponse.From(queue, organizationName));
     }
 
     // GET: api/queues/{id}/wait-estimate
-    [AllowAnonymous]
     [HttpGet("{id:guid}/wait-estimate")]
     public async Task<IActionResult> GetWaitEstimate(Guid id)
     {
@@ -66,19 +72,21 @@ public class QueuesController : ControllerBase
     }
 
     // POST: api/queues
-    [Authorize]
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateQueueRequest request)
+    public async Task<IActionResult> Create(
+        [FromBody] CreateQueueRequest request)
     {
         if (request.OrganizationId == Guid.Empty)
             return BadRequest("A valid organization ID is required.");
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, request.OrganizationId);
+        var forbidden = await RequireQueueManagementAsync(
+            request.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
 
-        var organizationName = await _profiles.GetOrganizationNameAsync(request.OrganizationId);
+        var organizationName = await _profiles
+            .GetOrganizationNameAsync(request.OrganizationId);
 
         if (organizationName is null)
             return BadRequest("Organization was not found.");
@@ -89,7 +97,8 @@ public class QueuesController : ControllerBase
         var prefix = request.TicketPrefix?.Trim() ?? string.Empty;
 
         if (!TicketPrefixPattern.IsMatch(prefix))
-            return BadRequest("Ticket prefix must be 1 to 10 uppercase letters.");
+            return BadRequest(
+                "Ticket prefix must be 1 to 10 uppercase letters.");
 
         var queue = new Queue
         {
@@ -111,9 +120,10 @@ public class QueuesController : ControllerBase
     }
 
     // PUT: api/queues/{id}
-    [Authorize]
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateQueueRequest request)
+    public async Task<IActionResult> Update(
+        Guid id,
+        [FromBody] UpdateQueueRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest("Queue name is required.");
@@ -123,7 +133,8 @@ public class QueuesController : ControllerBase
         if (existing is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, existing.OrganizationId);
+        var forbidden = await RequireQueueManagementAsync(
+            existing.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -144,21 +155,24 @@ public class QueuesController : ControllerBase
     }
 
     // PATCH: api/queues/{id}/open
-    [Authorize]
     [HttpPatch("{id:guid}/open")]
-    public async Task<IActionResult> SetOpen(Guid id, [FromBody] SetOpenRequest request)
+    public async Task<IActionResult> SetOpen(
+        Guid id,
+        [FromBody] SetOpenRequest request)
     {
         var existing = await _repository.GetByIdAsync(id);
 
         if (existing is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, existing.OrganizationId);
+        var forbidden = await this.RequireStaffForOrganizationAsync(
+            _profiles, existing.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
 
-        var updated = await _repository.SetOpenAsync(id, request.IsOpen);
+        var updated = await _repository.SetOpenAsync(
+            id, request.IsOpen);
 
         if (!updated)
             return NotFound();
@@ -167,7 +181,6 @@ public class QueuesController : ControllerBase
     }
 
     // DELETE: api/queues/{id}
-    [Authorize]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
@@ -176,7 +189,8 @@ public class QueuesController : ControllerBase
         if (existing is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, existing.OrganizationId);
+        var forbidden = await RequireQueueManagementAsync(
+            existing.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -189,7 +203,31 @@ public class QueuesController : ControllerBase
         return NoContent();
     }
 
-    private static string? NameOrNull(IReadOnlyDictionary<Guid, string> names, Guid id)
+    // Only OrganizationAdmin and SuperAdmin can manage queues.
+    private async Task<IActionResult?> RequireQueueManagementAsync(
+        Guid organizationId)
+    {
+        var profileResult = await this.RequireProfileAsync(_profiles);
+
+        if (profileResult.Result is not null)
+            return profileResult.Result;
+
+        var role = await _profiles.GetOrganizationRoleAsync(
+            profileResult.Value!.Id,
+            organizationId);
+
+        if (role is OrganizationRoles.OrganizationAdmin
+            or OrganizationRoles.SuperAdmin)
+        {
+            return null;
+        }
+
+        return Forbid();
+    }
+
+    private static string? NameOrNull(
+        IReadOnlyDictionary<Guid, string> names,
+        Guid id)
     {
         return names.TryGetValue(id, out var name) ? name : null;
     }

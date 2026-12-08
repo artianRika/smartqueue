@@ -9,6 +9,7 @@ using QueueApi.Services;
 namespace QueueApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/counter-assignments")]
 public class CounterAssignmentsController : ControllerBase
 {
@@ -30,7 +31,6 @@ public class CounterAssignmentsController : ControllerBase
     }
 
     // GET: api/counters/{counterId}/assignments
-    [AllowAnonymous]
     [HttpGet("/api/counters/{counterId:guid}/assignments")]
     public async Task<IActionResult> GetByCounter(Guid counterId)
     {
@@ -39,13 +39,23 @@ public class CounterAssignmentsController : ControllerBase
         if (counter is null)
             return NotFound();
 
+        var queue = await _queues.GetByIdAsync(counter.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await RequireAssignmentAccessAsync(
+            queue.OrganizationId);
+
+        if (forbidden is not null)
+            return forbidden;
+
         var assignments = await _assignments.GetByCounterIdAsync(counterId);
 
         return Ok(await MapAssignmentsAsync(assignments));
     }
 
     // GET: api/counters/{counterId}/assignments/active
-    [AllowAnonymous]
     [HttpGet("/api/counters/{counterId:guid}/assignments/active")]
     public async Task<IActionResult> GetActiveByCounter(Guid counterId)
     {
@@ -54,7 +64,19 @@ public class CounterAssignmentsController : ControllerBase
         if (counter is null)
             return NotFound();
 
-        var assignment = await _assignments.GetActiveByCounterIdAsync(counterId);
+        var queue = await _queues.GetByIdAsync(counter.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await this.RequireStaffForOrganizationAsync(
+            _profiles, queue.OrganizationId);
+
+        if (forbidden is not null)
+            return forbidden;
+
+        var assignment = await _assignments
+            .GetActiveByCounterIdAsync(counterId);
 
         if (assignment is null)
             return NotFound();
@@ -63,23 +85,41 @@ public class CounterAssignmentsController : ControllerBase
     }
 
     // GET: api/counter-assignments/active?staffUserId=
-    [AllowAnonymous]
     [HttpGet("active")]
-    public async Task<IActionResult> GetActiveByStaff([FromQuery] Guid staffUserId)
+    public async Task<IActionResult> GetActiveByStaff(
+        [FromQuery] Guid staffUserId)
     {
         if (staffUserId == Guid.Empty)
             return BadRequest("A valid staff user ID is required.");
 
-        var assignment = await _assignments.GetActiveByStaffUserIdAsync(staffUserId);
+        var assignment = await _assignments
+            .GetActiveByStaffUserIdAsync(staffUserId);
 
         if (assignment is null)
             return NotFound();
+
+        var counter = await _counters
+            .GetByIdAsync(assignment.CounterId);
+
+        if (counter is null)
+            return NotFound();
+
+        var queue = await _queues.GetByIdAsync(counter.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await RequireAssignmentAccessAsync(
+            queue.OrganizationId,
+            assignment.StaffUserId);
+
+        if (forbidden is not null)
+            return forbidden;
 
         return Ok(await MapAssignmentAsync(assignment));
     }
 
     // GET: api/counter-assignments/{id}
-    [AllowAnonymous]
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id)
     {
@@ -88,11 +128,28 @@ public class CounterAssignmentsController : ControllerBase
         if (assignment is null)
             return NotFound();
 
+        var counter = await _counters
+            .GetByIdAsync(assignment.CounterId);
+
+        if (counter is null)
+            return NotFound();
+
+        var queue = await _queues.GetByIdAsync(counter.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await RequireAssignmentAccessAsync(
+            queue.OrganizationId,
+            assignment.StaffUserId);
+
+        if (forbidden is not null)
+            return forbidden;
+
         return Ok(await MapAssignmentAsync(assignment));
     }
 
     // POST: api/counters/{counterId}/assignments
-    [Authorize]
     [HttpPost("/api/counters/{counterId:guid}/assignments")]
     public async Task<IActionResult> Create(
         Guid counterId,
@@ -111,7 +168,9 @@ public class CounterAssignmentsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await RequireAssignmentAccessAsync(
+            queue.OrganizationId,
+            request.StaffUserId);
 
         if (forbidden is not null)
             return forbidden;
@@ -126,7 +185,9 @@ public class CounterAssignmentsController : ControllerBase
             queue.OrganizationId);
 
         if (!OrganizationRoles.CanStaffQueue(staffRole))
-            return BadRequest("Only Staff, OrganizationAdmin, or SuperAdmin can be assigned to a counter.");
+            return BadRequest(
+                "Only Staff, OrganizationAdmin, or SuperAdmin " +
+                "can be assigned to a counter.");
 
         var assignment = new CounterAssignment
         {
@@ -141,11 +202,12 @@ public class CounterAssignmentsController : ControllerBase
         return CreatedAtAction(
             nameof(GetById),
             new { id = created.Id },
-            CounterAssignmentResponse.From(created, $"{staff.FirstName} {staff.LastName}".Trim()));
+            CounterAssignmentResponse.From(
+                created,
+                $"{staff.FirstName} {staff.LastName}".Trim()));
     }
 
     // PATCH: api/counter-assignments/{id}/end
-    [Authorize]
     [HttpPatch("{id:guid}/end")]
     public async Task<IActionResult> End(Guid id)
     {
@@ -154,7 +216,8 @@ public class CounterAssignmentsController : ControllerBase
         if (assignment is null)
             return NotFound();
 
-        var counter = await _counters.GetByIdAsync(assignment.CounterId);
+        var counter = await _counters
+            .GetByIdAsync(assignment.CounterId);
 
         if (counter is null)
             return NotFound();
@@ -164,7 +227,9 @@ public class CounterAssignmentsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await RequireAssignmentAccessAsync(
+            queue.OrganizationId,
+            assignment.StaffUserId);
 
         if (forbidden is not null)
             return forbidden;
@@ -177,11 +242,48 @@ public class CounterAssignmentsController : ControllerBase
         return NoContent();
     }
 
-    private async Task<CounterAssignmentResponse> MapAssignmentAsync(CounterAssignment assignment)
+    // Authorization helper for counter assignments.
+    private async Task<IActionResult?> RequireAssignmentAccessAsync(
+        Guid organizationId,
+        Guid? staffUserId = null)
     {
-        var staff = await _profiles.GetUserAsync(assignment.StaffUserId);
+        var profileResult = await this.RequireProfileAsync(_profiles);
 
-        var name = staff is null ? null : $"{staff.FirstName} {staff.LastName}".Trim();
+        if (profileResult.Result is not null)
+            return profileResult.Result;
+
+        var profile = profileResult.Value!;
+
+        var role = await _profiles.GetOrganizationRoleAsync(
+            profile.Id,
+            organizationId);
+
+        // Administrators can manage assignments.
+        if (role is OrganizationRoles.OrganizationAdmin
+            or OrganizationRoles.SuperAdmin)
+        {
+            return null;
+        }
+
+        // Staff can only manage their own assignments.
+        if (role == OrganizationRoles.Staff &&
+            staffUserId == profile.Id)
+        {
+            return null;
+        }
+
+        return Forbid();
+    }
+
+    private async Task<CounterAssignmentResponse> MapAssignmentAsync(
+        CounterAssignment assignment)
+    {
+        var staff = await _profiles.GetUserAsync(
+            assignment.StaffUserId);
+
+        var name = staff is null
+            ? null
+            : $"{staff.FirstName} {staff.LastName}".Trim();
 
         return CounterAssignmentResponse.From(assignment, name);
     }
@@ -189,12 +291,15 @@ public class CounterAssignmentsController : ControllerBase
     private async Task<List<CounterAssignmentResponse>> MapAssignmentsAsync(
         List<CounterAssignment> assignments)
     {
-        var names = await _profiles.GetUserNamesAsync(assignments.Select(assignment => assignment.StaffUserId));
+        var names = await _profiles.GetUserNamesAsync(
+            assignments.Select(assignment => assignment.StaffUserId));
 
         return assignments
             .Select(assignment => CounterAssignmentResponse.From(
                 assignment,
-                names.TryGetValue(assignment.StaffUserId, out var name) ? name : null))
+                names.TryGetValue(assignment.StaffUserId, out var name)
+                    ? name
+                    : null))
             .ToList();
     }
 }

@@ -9,6 +9,7 @@ using QueueApi.Services;
 namespace QueueApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/counters")]
 public class CountersController : ControllerBase
 {
@@ -27,7 +28,6 @@ public class CountersController : ControllerBase
     }
 
     // GET: api/queues/{queueId}/counters
-    [AllowAnonymous]
     [HttpGet("/api/queues/{queueId:guid}/counters")]
     public async Task<IActionResult> GetByQueue(Guid queueId)
     {
@@ -42,7 +42,6 @@ public class CountersController : ControllerBase
     }
 
     // GET: api/counters/{id}
-    [AllowAnonymous]
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id)
     {
@@ -55,9 +54,10 @@ public class CountersController : ControllerBase
     }
 
     // POST: api/queues/{queueId}/counters
-    [Authorize]
     [HttpPost("/api/queues/{queueId:guid}/counters")]
-    public async Task<IActionResult> Create(Guid queueId, [FromBody] CreateCounterRequest request)
+    public async Task<IActionResult> Create(
+        Guid queueId,
+        [FromBody] CreateCounterRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest("Counter name is required.");
@@ -67,7 +67,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await RequireCounterManagementAsync(
+            queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -90,9 +91,10 @@ public class CountersController : ControllerBase
     }
 
     // PUT: api/counters/{id}
-    [Authorize]
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] UpdateCounterRequest request)
+    public async Task<IActionResult> Update(
+        Guid id,
+        [FromBody] UpdateCounterRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Name))
             return BadRequest("Counter name is required.");
@@ -107,7 +109,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await RequireCounterManagementAsync(
+            queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -127,9 +130,10 @@ public class CountersController : ControllerBase
     }
 
     // PATCH: api/counters/{id}/open
-    [Authorize]
     [HttpPatch("{id:guid}/open")]
-    public async Task<IActionResult> SetOpen(Guid id, [FromBody] SetOpenRequest request)
+    public async Task<IActionResult> SetOpen(
+        Guid id,
+        [FromBody] SetOpenRequest request)
     {
         var existing = await _counters.GetByIdAsync(id);
 
@@ -141,12 +145,14 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await this.RequireStaffForOrganizationAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
 
-        var updated = await _counters.SetOpenAsync(id, request.IsOpen);
+        var updated = await _counters.SetOpenAsync(
+            id, request.IsOpen);
 
         if (!updated)
             return NotFound();
@@ -155,7 +161,6 @@ public class CountersController : ControllerBase
     }
 
     // DELETE: api/counters/{id}
-    [Authorize]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {
@@ -169,7 +174,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await RequireCounterManagementAsync(
+            queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -180,5 +186,27 @@ public class CountersController : ControllerBase
             return NotFound();
 
         return NoContent();
+    }
+
+    // Only OrganizationAdmin and SuperAdmin can manage counters.
+    private async Task<IActionResult?> RequireCounterManagementAsync(
+        Guid organizationId)
+    {
+        var profileResult = await this.RequireProfileAsync(_profiles);
+
+        if (profileResult.Result is not null)
+            return profileResult.Result;
+
+        var role = await _profiles.GetOrganizationRoleAsync(
+            profileResult.Value!.Id,
+            organizationId);
+
+        if (role is OrganizationRoles.OrganizationAdmin
+            or OrganizationRoles.SuperAdmin)
+        {
+            return null;
+        }
+
+        return Forbid();
     }
 }

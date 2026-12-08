@@ -9,6 +9,7 @@ using QueueApi.Services;
 namespace QueueApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/tickets")]
 public class TicketsController : ControllerBase
 {
@@ -30,7 +31,6 @@ public class TicketsController : ControllerBase
     }
 
     // GET: api/queues/{queueId}/tickets?status=&ticketDate=
-    [AllowAnonymous]
     [HttpGet("/api/queues/{queueId:guid}/tickets")]
     public async Task<IActionResult> GetByQueue(
         Guid queueId,
@@ -42,13 +42,19 @@ public class TicketsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var tickets = await _tickets.GetByQueueAsync(queueId, status, ticketDate);
+        var forbidden = await this.RequireStaffForOrganizationAsync(
+            _profiles, queue.OrganizationId);
+
+        if (forbidden is not null)
+            return forbidden;
+
+        var tickets = await _tickets.GetByQueueAsync(
+            queueId, status, ticketDate);
 
         return Ok(await MapTicketsAsync(tickets));
     }
 
     // GET: api/tickets/{id}
-    [AllowAnonymous]
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id)
     {
@@ -57,14 +63,40 @@ public class TicketsController : ControllerBase
         if (ticket is null)
             return NotFound();
 
+        var queue = await _queues.GetByIdAsync(ticket.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await this.RequireOwnerOrStaffForOrganizationAsync(
+            _profiles, ticket.UserId, queue.OrganizationId);
+
+        if (forbidden is not null)
+            return forbidden;
+
         return Ok(await MapTicketAsync(ticket));
     }
 
     // GET: api/tickets/{id}/position
-    [AllowAnonymous]
     [HttpGet("{id:guid}/position")]
     public async Task<IActionResult> GetPosition(Guid id)
     {
+        var ticket = await _tickets.GetByIdAsync(id);
+
+        if (ticket is null)
+            return NotFound();
+
+        var queue = await _queues.GetByIdAsync(ticket.QueueId);
+
+        if (queue is null)
+            return NotFound();
+
+        var forbidden = await this.RequireOwnerOrStaffForOrganizationAsync(
+            _profiles, ticket.UserId, queue.OrganizationId);
+
+        if (forbidden is not null)
+            return forbidden;
+
         var position = await _tickets.GetPositionAsync(id);
 
         if (position is null)
@@ -74,7 +106,6 @@ public class TicketsController : ControllerBase
     }
 
     // POST: api/queues/{queueId}/tickets
-    [Authorize]
     [HttpPost("/api/queues/{queueId:guid}/tickets")]
     public async Task<IActionResult> Create(Guid queueId)
     {
@@ -93,16 +124,18 @@ public class TicketsController : ControllerBase
         if (!queue.IsOpen)
             throw new ConflictException("Queue is closed.");
 
-        var created = await _tickets.CreateAsync(queueId, user.Id, queue.TicketPrefix);
+        var created = await _tickets.CreateAsync(
+            queueId, user.Id, queue.TicketPrefix);
 
         return CreatedAtAction(
             nameof(GetById),
             new { id = created.Id },
-            TicketResponse.From(created, $"{user.FirstName} {user.LastName}".Trim()));
+            TicketResponse.From(
+                created,
+                $"{user.FirstName} {user.LastName}".Trim()));
     }
 
     // POST: api/counters/{counterId}/tickets/call-next
-    [Authorize]
     [HttpPost("/api/counters/{counterId:guid}/tickets/call-next")]
     public async Task<IActionResult> CallNext(Guid counterId)
     {
@@ -116,7 +149,8 @@ public class TicketsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+        var forbidden = await this.RequireStaffForOrganizationAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -127,7 +161,8 @@ public class TicketsController : ControllerBase
         if (!queue.IsOpen)
             throw new ConflictException("Queue is closed.");
 
-        var ticket = await _tickets.CallNextAsync(counter.Id, counter.QueueId);
+        var ticket = await _tickets.CallNextAsync(
+            counter.Id, counter.QueueId);
 
         if (ticket is null)
             return NotFound("No waiting tickets.");
@@ -136,31 +171,32 @@ public class TicketsController : ControllerBase
     }
 
     // PATCH: api/tickets/{id}/start
-    [Authorize]
     [HttpPatch("{id:guid}/start")]
     public async Task<IActionResult> Start(Guid id)
     {
-        return await TransitionForStaffAsync(id, () => _tickets.StartServiceAsync(id));
+        return await TransitionForStaffAsync(
+            id, () => _tickets.StartServiceAsync(id));
     }
 
     // PATCH: api/tickets/{id}/complete
-    [Authorize]
     [HttpPatch("{id:guid}/complete")]
     public async Task<IActionResult> Complete(Guid id)
     {
-        return await TransitionForStaffAsync(id, () => _tickets.CompleteAsync(id));
+        return await TransitionForStaffAsync(
+            id, () => _tickets.CompleteAsync(id));
     }
 
     // PATCH: api/tickets/{id}/cancel
-    [Authorize]
     [HttpPatch("{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id)
     {
-        return await TransitionForStaffAsync(id, () => _tickets.CancelAsync(id), allowOwner: true);
+        return await TransitionForStaffAsync(
+            id,
+            () => _tickets.CancelAsync(id),
+            allowOwner: true);
     }
 
     // PATCH: api/tickets/{id}/postpone
-    [Authorize]
     [HttpPatch("{id:guid}/postpone")]
     public async Task<IActionResult> Postpone(Guid id)
     {
@@ -189,11 +225,11 @@ public class TicketsController : ControllerBase
     }
 
     // PATCH: api/tickets/{id}/no-show
-    [Authorize]
     [HttpPatch("{id:guid}/no-show")]
     public async Task<IActionResult> MarkNoShow(Guid id)
     {
-        return await TransitionForStaffAsync(id, () => _tickets.MarkNoShowAsync(id));
+        return await TransitionForStaffAsync(
+            id, () => _tickets.MarkNoShowAsync(id));
     }
 
     private async Task<IActionResult> TransitionForStaffAsync(
@@ -214,7 +250,8 @@ public class TicketsController : ControllerBase
         var forbidden = allowOwner
             ? await this.RequireOwnerOrStaffForOrganizationAsync(
                 _profiles, existing.UserId, queue.OrganizationId)
-            : await this.RequireStaffForOrganizationAsync(_profiles, queue.OrganizationId);
+            : await this.RequireStaffForOrganizationAsync(
+                _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -231,19 +268,25 @@ public class TicketsController : ControllerBase
     {
         var user = await _profiles.GetUserAsync(ticket.UserId);
 
-        var name = user is null ? null : $"{user.FirstName} {user.LastName}".Trim();
+        var name = user is null
+            ? null
+            : $"{user.FirstName} {user.LastName}".Trim();
 
         return TicketResponse.From(ticket, name);
     }
 
-    private async Task<List<TicketResponse>> MapTicketsAsync(List<Ticket> tickets)
+    private async Task<List<TicketResponse>> MapTicketsAsync(
+        List<Ticket> tickets)
     {
-        var names = await _profiles.GetUserNamesAsync(tickets.Select(ticket => ticket.UserId));
+        var names = await _profiles.GetUserNamesAsync(
+            tickets.Select(ticket => ticket.UserId));
 
         return tickets
             .Select(ticket => TicketResponse.From(
                 ticket,
-                names.TryGetValue(ticket.UserId, out var name) ? name : null))
+                names.TryGetValue(ticket.UserId, out var name)
+                    ? name
+                    : null))
             .ToList();
     }
 }

@@ -5,11 +5,11 @@ using QueueApi.Models;
 namespace QueueApi.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/ticket-statuses")]
 public class TicketStatusesController : ControllerBase
 {
     // GET: api/ticket-statuses
-    [AllowAnonymous]
     [HttpGet]
     public IActionResult GetAll()
     {
