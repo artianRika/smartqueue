@@ -73,6 +73,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__ProfileDb: "Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}"
       Clerk__Authority: ${CLERK_AUTHORITY:?Set CLERK_AUTHORITY in .env}
+      Clerk__SecretKey: ${CLERK_SECRET_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -62,7 +62,11 @@ Vault and a managed identity that can pull registry images and read vault secret
    `smartqueue`, and `SSL Mode=VerifyFull`. The API logins need permission to
    run their startup migrations. QueueApi also needs read access to the profile
    schema. The account adding secrets needs the Key Vault Secrets Officer role
-   on the staging vault.
+   on the staging vault. ProfileApi verifies new profiles through Clerk using
+   the existing `clerk-bootstrap-secret-key` vault secret. Set it to the secret
+   key for the same instance as `TF_VAR_clerk_authority`. For an existing
+   deployment, apply the Terraform configuration before releasing the updated
+   ProfileApi image.
 3. Set `TF_VAR_deploy_apis=true`, `TF_VAR_api_image_tag` to the pushed tag, and
    `TF_VAR_clerk_authority` to the staging Clerk issuer. Review the plan before
    applying. The apps expose HTTPS endpoints publicly, so use synthetic data.

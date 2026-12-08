@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using ProfileApi.Services;
 using ProfileApi.Data;
 using ProfileApi.Repositories;
 using ProfileApi.Repositories.Interfaces;
@@ -97,6 +98,12 @@ builder.Services.AddDbContext<ProfileDbContext>(options =>
     )
 );
 
+builder.Services.AddHttpClient<ClerkUserClient>(client =>
+{
+    client.BaseAddress = new Uri("https://api.clerk.com/v1/");
+    client.Timeout = TimeSpan.FromSeconds(15);
+});
+
 // Repositories
 builder.Services.AddScoped<IUserProfileRepository, UserProfileRepository>();
 builder.Services.AddScoped<IOrganizationRepository, OrganizationRepository>();
@@ -112,6 +119,7 @@ if (args.Contains("--bootstrap-superadmin"))
     var db = scope.ServiceProvider.GetRequiredService<ProfileDbContext>();
     await SuperAdminBootstrap.PromoteAsync(
         db,
+        scope.ServiceProvider.GetRequiredService<ClerkUserClient>(),
         app.Configuration["Bootstrap:SuperAdminClerkUserId"],
         app.Configuration["Bootstrap:ClerkSecretKey"]);
     app.Logger.LogInformation("The designated SuperAdmin profile is ready.");

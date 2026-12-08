@@ -140,12 +140,16 @@ QueueApi and ProfileApi accept browser requests only from the origins in `Cors:A
 
 Manual API check after signing in on the frontend (`/dashboard` can log a JWT):
 
+For local profile creation, set `CLERK_SECRET_KEY` in `.env` to the secret key
+for the same Clerk instance as `CLERK_AUTHORITY`. ProfileApi uses the signed-in
+account's verified primary email.
+
 ```bash
 # Create profile once (ProfileApi)
 curl -s -X POST http://localhost:5002/api/userprofiles/me \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"firstName":"Alex","lastName":"Visitor","email":"alex@example.com"}'
+  -d '{"firstName":"Alex","lastName":"Visitor"}'
 
 # Join a queue (QueueApi) — Registrar seed id below after ./backend/seed-dev.sh
 curl -s -X POST http://localhost:5001/api/queues/10000000-0000-0000-0000-000000000001/tickets \

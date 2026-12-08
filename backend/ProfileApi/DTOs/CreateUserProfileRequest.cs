@@ -11,9 +11,4 @@ public class CreateUserProfileRequest
     [Required]
     [MaxLength(100)]
     public string LastName { get; set; } = string.Empty;
-
-    [Required]
-    [EmailAddress]
-    [MaxLength(320)]
-    public string Email { get; set; } = string.Empty;
 }

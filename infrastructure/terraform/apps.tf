@@ -72,6 +72,15 @@ resource "azurerm_container_app" "api" {
     key_vault_secret_id = "${azurerm_key_vault.staging.vault_uri}secrets/${each.key}-database"
   }
 
+  dynamic "secret" {
+    for_each = each.key == "profile-api" ? [1] : []
+    content {
+      name                = "clerk-secret-key"
+      identity            = azurerm_user_assigned_identity.apis.id
+      key_vault_secret_id = "${azurerm_key_vault.staging.vault_uri}secrets/clerk-bootstrap-secret-key"
+    }
+  }
+
   ingress {
     external_enabled = true
     target_port      = 8080
@@ -103,6 +112,14 @@ resource "azurerm_container_app" "api" {
       }
 
       dynamic "env" {
+        for_each = each.key == "profile-api" ? [1] : []
+        content {
+          name        = "Clerk__SecretKey"
+          secret_name = "clerk-secret-key"
+        }
+      }
+
+      dynamic "env" {
         for_each = each.key == "queue-api" ? local.messaging_api_settings : {}
         content {
           name  = env.key
@@ -119,7 +136,7 @@ resource "azurerm_container_app" "api" {
   }
 
   lifecycle {
-    ignore_changes = [secret, template[0].container[0].image]
+    ignore_changes = [template[0].container[0].image]
     precondition {
       condition     = var.api_image_tag != "" && startswith(var.clerk_authority, "https://")
       error_message = "Set an API image tag and an HTTPS Clerk authority before deploying the APIs."

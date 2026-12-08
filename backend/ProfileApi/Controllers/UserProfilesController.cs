@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +7,7 @@ using Npgsql;
 using ProfileApi.DTOs;
 using ProfileApi.Models;
 using ProfileApi.Repositories.Interfaces;
+using ProfileApi.Services;
 
 namespace ProfileApi.Controllers;
 
@@ -53,7 +55,10 @@ public class UserProfilesController : ControllerBase
     // POST: api/userprofiles/me
     [HttpPost("me")]
     public async Task<IActionResult> CreateMe(
-        [FromBody] CreateUserProfileRequest request)
+        [FromBody] CreateUserProfileRequest request,
+        [FromServices] ClerkUserClient clerk,
+        [FromServices] IConfiguration configuration,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(ClerkUserId))
             return Unauthorized();
@@ -64,13 +69,24 @@ public class UserProfilesController : ControllerBase
         if (existing is not null)
             return Conflict("Profile already exists.");
 
-        if (string.IsNullOrWhiteSpace(request.FirstName) ||
-            string.IsNullOrWhiteSpace(request.LastName) ||
-            string.IsNullOrWhiteSpace(request.Email))
+        var secretKey = configuration["Clerk:SecretKey"];
+        if (string.IsNullOrWhiteSpace(secretKey))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Clerk email verification is not configured.");
+
+        string? email;
+        try
         {
-            return BadRequest("First name, last name and email are required.");
+            var user = await clerk.GetAsync(ClerkUserId, secretKey, cancellationToken);
+            email = user.GetVerifiedPrimaryEmail();
         }
-        
+        catch (Exception exception) when (exception is HttpRequestException or JsonException ||
+            (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "Could not verify the email with Clerk. Try again later.");
+        }
+
+        if (email is null || email.Length > 320)
+            return UnprocessableEntity("A verified primary email is required to create a profile.");
 
         var profile = new UserProfile
         {
@@ -78,7 +94,7 @@ public class UserProfilesController : ControllerBase
             ClerkUserId = ClerkUserId,
             FirstName = request.FirstName.Trim(),
             LastName = request.LastName.Trim(),
-            Email = request.Email.Trim(),
+            Email = email,
             Role = UserRole.Visitor,
             CreatedAt = DateTime.UtcNow
         };
