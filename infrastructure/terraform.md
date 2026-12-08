@@ -77,3 +77,17 @@ ProfileApi must finish migrating before QueueApi can serve requests that read
 profile data. Once Service Bus is configured, QueueApi's outbox publisher only
 runs while the API is up. Revisit its minimum replica count if the demo requires
 continuous outbox delivery.
+
+## Provision messaging
+
+Set `deploy_service_bus = true` to add the Standard Service Bus namespace,
+the `ticket-events` topic, and the `notification-worker` subscription.
+Keep the existing API inputs enabled and use the same Terraform state so the
+next plan retains the deployed APIs. Standard has an hourly base charge, so
+review the plan and pricing before applying.
+
+The namespace uses Microsoft Entra authentication. QueueApi and
+NotificationWorker currently expect a Service Bus connection string. Before
+connecting them to this namespace, add managed identity authentication and
+grant the publisher send access and the worker receive access. Deploy the
+worker separately without ingress.
