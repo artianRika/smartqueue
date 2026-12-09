@@ -141,8 +141,14 @@ public class OrganizationsController : ControllerBase
         if (!await IsSuperAdminAsync())
             return Forbid();
 
-        var deleted = await _repository.DeleteAsync(id);
+        var result = await _repository.DeleteAsync(id);
 
-        return deleted ? NoContent() : NotFound();
+        return result switch
+        {
+            OrganizationDeletionResult.Deleted => NoContent(),
+            OrganizationDeletionResult.NotFound => NotFound(),
+            OrganizationDeletionResult.HasQueues => Conflict("Delete this organization's queues before deleting the organization."),
+            _ => throw new InvalidOperationException($"Unexpected organization deletion result: {result}")
+        };
     }
 }

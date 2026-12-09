@@ -61,7 +61,8 @@ Vault and a managed identity that can pull registry images and read vault secret
    PostgreSQL connection strings. Use the private PostgreSQL hostname, database
    `smartqueue`, and `SSL Mode=VerifyFull`. The API logins need permission to
    run their startup migrations. QueueApi also needs read access to the profile
-   schema. The account adding secrets needs the Key Vault Secrets Officer role
+   schema. ProfileApi needs read access to `queue.queues` to check organization
+   deletions. The account adding secrets needs the Key Vault Secrets Officer role
    on the staging vault. ProfileApi verifies new profiles through Clerk using
    the existing `clerk-bootstrap-secret-key` vault secret. Set it to the secret
    key for the same instance as `TF_VAR_clerk_authority`. For an existing
