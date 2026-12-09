@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
+using QueueApi.Repositories.Interfaces;
 using QueueApi.Services;
 
 namespace QueueApi.Infrastructure;
@@ -60,5 +61,43 @@ public static class ControllerAuth
             return null;
 
         return await controller.RequireStaffForOrganizationAsync(profiles, organizationId);
+    }
+
+    public static async Task<IActionResult?> RequireOrganizationAdministratorAsync(
+        this ControllerBase controller, IProfileLookup profiles, Guid organizationId)
+    {
+        var profile = await controller.RequireProfileAsync(profiles);
+        if (profile.Result is not null)
+            return profile.Result;
+
+        var role = await profiles.GetOrganizationRoleAsync(profile.Value!.Id, organizationId);
+        return OrganizationRoles.CanManageOrganization(role) ? null : controller.Forbid();
+    }
+
+    public static async Task<IActionResult?> RequireCounterOperatorAsync(
+        this ControllerBase controller,
+        IProfileLookup profiles,
+        ICounterAssignmentRepository assignments,
+        Guid organizationId,
+        Guid? counterId,
+        Guid? ticketOwnerId = null)
+    {
+        var profile = await controller.RequireProfileAsync(profiles);
+        if (profile.Result is not null)
+            return profile.Result;
+
+        var userId = profile.Value!.Id;
+        if (userId == ticketOwnerId)
+            return null;
+
+        var role = await profiles.GetOrganizationRoleAsync(userId, organizationId);
+        if (OrganizationRoles.CanManageOrganization(role))
+            return null;
+
+        if (role != OrganizationRoles.Staff || counterId is not Guid assignedCounterId)
+            return controller.Forbid();
+
+        var assignment = await assignments.GetActiveByCounterIdAsync(assignedCounterId);
+        return assignment?.StaffUserId == userId ? null : controller.Forbid();
     }
 }

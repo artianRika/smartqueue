@@ -140,7 +140,7 @@ export async function getAllMemberships(
 }
 
 export async function createMembership(
-    userId: string,
+    email: string,
     organizationId: string,
     role: UserRole.Staff | UserRole.OrganizationAdmin,
     token: string
@@ -150,7 +150,7 @@ export async function createMembership(
         {
             method: "POST",
             body: JSON.stringify({
-                userId,
+                email,
                 organizationId,
                 role,
             }),

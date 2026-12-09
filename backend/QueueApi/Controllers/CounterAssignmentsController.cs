@@ -168,9 +168,8 @@ public class CounterAssignmentsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await RequireAssignmentAccessAsync(
-            queue.OrganizationId,
-            request.StaffUserId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -227,9 +226,8 @@ public class CounterAssignmentsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await RequireAssignmentAccessAsync(
-            queue.OrganizationId,
-            assignment.StaffUserId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -258,14 +256,12 @@ public class CounterAssignmentsController : ControllerBase
             profile.Id,
             organizationId);
 
-        // Administrators can manage assignments.
-        if (role is OrganizationRoles.OrganizationAdmin
-            or OrganizationRoles.SuperAdmin)
+        if (OrganizationRoles.CanManageOrganization(role))
         {
             return null;
         }
 
-        // Staff can only manage their own assignments.
+        // Staff can look up their own assignments.
         if (role == OrganizationRoles.Staff &&
             staffUserId == profile.Id)
         {

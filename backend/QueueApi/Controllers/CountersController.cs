@@ -15,15 +15,18 @@ public class CountersController : ControllerBase
 {
     private readonly ICounterRepository _counters;
     private readonly IQueueRepository _queues;
+    private readonly ICounterAssignmentRepository _assignments;
     private readonly IProfileLookup _profiles;
 
     public CountersController(
         ICounterRepository counters,
         IQueueRepository queues,
+        ICounterAssignmentRepository assignments,
         IProfileLookup profiles)
     {
         _counters = counters;
         _queues = queues;
+        _assignments = assignments;
         _profiles = profiles;
     }
 
@@ -67,8 +70,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await RequireCounterManagementAsync(
-            queue.OrganizationId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -109,8 +112,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await RequireCounterManagementAsync(
-            queue.OrganizationId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -145,8 +148,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(
-            _profiles, queue.OrganizationId);
+        var forbidden = await this.RequireCounterOperatorAsync(
+            _profiles, _assignments, queue.OrganizationId, existing.Id);
 
         if (forbidden is not null)
             return forbidden;
@@ -174,8 +177,8 @@ public class CountersController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await RequireCounterManagementAsync(
-            queue.OrganizationId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, queue.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -186,27 +189,5 @@ public class CountersController : ControllerBase
             return NotFound();
 
         return NoContent();
-    }
-
-    // Only OrganizationAdmin and SuperAdmin can manage counters.
-    private async Task<IActionResult?> RequireCounterManagementAsync(
-        Guid organizationId)
-    {
-        var profileResult = await this.RequireProfileAsync(_profiles);
-
-        if (profileResult.Result is not null)
-            return profileResult.Result;
-
-        var role = await _profiles.GetOrganizationRoleAsync(
-            profileResult.Value!.Id,
-            organizationId);
-
-        if (role is OrganizationRoles.OrganizationAdmin
-            or OrganizationRoles.SuperAdmin)
-        {
-            return null;
-        }
-
-        return Forbid();
     }
 }

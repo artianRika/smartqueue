@@ -9,4 +9,7 @@ public static class OrganizationRoles
 
     public static bool CanStaffQueue(string? role) =>
         role is Staff or OrganizationAdmin or SuperAdmin;
+
+    public static bool CanManageOrganization(string? role) =>
+        role is OrganizationAdmin or SuperAdmin;
 }

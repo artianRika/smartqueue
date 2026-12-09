@@ -118,6 +118,17 @@ public class ProfileLookup : IProfileLookup
             pair => $"{pair.Value.FirstName} {pair.Value.LastName}".Trim());
     }
 
+    public Task<bool> HasOperationalMembershipAsync(Guid userId)
+    {
+        return _context.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM profile.organization_memberships
+                WHERE "UserId" = {userId}
+                  AND "Role" IN ({OrganizationRoles.Staff}, {OrganizationRoles.OrganizationAdmin})
+            ) AS "Value"
+            """).SingleAsync();
+    }
+
     private async Task<Dictionary<Guid, string>> QueryNamesAsync(
         string sql,
         IEnumerable<Guid> ids)

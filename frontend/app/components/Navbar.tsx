@@ -4,17 +4,22 @@ import React, { useState, Suspense } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useUser, useClerk } from "@clerk/nextjs";
-import { Menu, X, Ticket, User, LogOut, LayoutDashboard } from "lucide-react";
+import { Menu, X, Ticket, User, LogOut } from "lucide-react";
+import type { DashboardPath } from "../libs/dashboard-access";
 
-function NavbarContent() {
+const dashboardLabels: Record<DashboardPath, string> = {
+  "/services": "Live Queues",
+  "/staff": "Staff Desk",
+  "/admin": "Organization Admin",
+  "/superadmin": "SuperAdmin",
+};
+
+function NavbarContent({ dashboard }: { dashboard: DashboardPath | null }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
   const { isLoaded, isSignedIn, user } = useUser();
   const { signOut } = useClerk();
-
-// TODO: Retrieve roles and memberships from ProfileApi.
-  const role: string = "Visitor";
 
   const handleLogout = async () => {
     await signOut();
@@ -32,7 +37,7 @@ function NavbarContent() {
         <div className="flex justify-between h-16">
           {/* Brand Logo */}
           <div className="flex items-center">
-            <Link href="/services" className="flex items-center gap-2">
+            <Link href={dashboard ?? "/"} className="flex items-center gap-2">
               <div className="bg-blue-600 text-white p-1.5 rounded-lg">
                 <Ticket className="h-6 w-6" />
               </div>
@@ -44,19 +49,11 @@ function NavbarContent() {
 
           {/* Desktop Navigation */}
           <div className="hidden md:flex md:items-center md:space-x-6">
-            <Link href="/services" className={`text-sm ${isActive("/services")}`}>
-              Live Queues
-            </Link>
-
             {isLoaded && isSignedIn && user ? (
               <>
-                {(role === "Staff" || role === "Admin") && (
-                  <Link
-                    href="/staff"
-                    className={`flex items-center gap-1 text-sm ${isActive("/staff")}`}
-                  >
-                    <LayoutDashboard className="h-4 w-4" />
-                    Staff Desk
+                {dashboard && (
+                  <Link href={dashboard} className={`text-sm ${isActive(dashboard)}`}>
+                    {dashboardLabels[dashboard]}
                   </Link>
                 )}
 
@@ -111,23 +108,15 @@ function NavbarContent() {
       {/* Mobile Dropdown */}
       {mobileMenuOpen && (
         <div className="md:hidden bg-white border-b border-gray-200 px-4 pt-2 pb-4 space-y-2">
-          <Link
-            href="/services"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block py-2 text-base font-medium text-gray-700"
-          >
-            Live Queues
-          </Link>
-
           {isLoaded && isSignedIn && user ? (
             <>
-              {(role === "Staff" || role === "Admin") && (
+              {dashboard && (
                 <Link
-                  href="/staff"
+                  href={dashboard}
                   onClick={() => setMobileMenuOpen(false)}
                   className="block py-2 text-base font-medium text-gray-700"
                 >
-                  Staff Desk
+                  {dashboardLabels[dashboard]}
                 </Link>
               )}
               <Link
@@ -165,10 +154,10 @@ function NavbarContent() {
   );
 }
 
-export default function Navbar() {
+export default function Navbar({ dashboard }: { dashboard: DashboardPath | null }) {
   return (
     <Suspense fallback={<div className="h-16 w-full bg-white border-b border-gray-200" />}>
-      <NavbarContent />
+      <NavbarContent dashboard={dashboard} />
     </Suspense>
   );
 }
