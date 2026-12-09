@@ -30,22 +30,26 @@ export interface AuthResponse {
 }
 
 export type TicketStatus =
-  | "Waiting"
-  | "Called"
-  | "Serving"
-  | "Completed"
-  | "Cancelled"
-  | "NoShow";
+    | "Waiting"
+    | "Called"
+    | "Serving"
+    | "Completed"
+    | "Cancelled"
+    | "NoShow"
+    | "Expired";
 
 export interface ServiceQueue {
   id: string;
+  organizationId?: string;
+  organizationName?: string | null;
   name: string;
   description?: string;
   status?: string;
   isOpen?: boolean;
   ticketPrefix: string;
-  waiting?: number;          // Add this
-  estimatedWaitMin?: number; // Add this
+  waiting?: number;
+  estimatedWaitMin?: number | null;
+  activeCounters?: number;
 }
 
 export interface Ticket {

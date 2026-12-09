@@ -35,8 +35,8 @@ export default function ServicesPage() {
                     </h1>
 
                     <p className="text-sm text-gray-600 mt-1">
-                        Select a counter below to join the virtual line and track your
-                        ticket status live.
+                        Select a service queue below to join the virtual line
+                        and track your ticket status.
                     </p>
                 </div>
 

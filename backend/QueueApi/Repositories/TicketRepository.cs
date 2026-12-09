@@ -47,6 +47,18 @@ public class TicketRepository : ITicketRepository
 
         return result is null ? null : ApplyEffectiveStatus(result);
     }
+    
+    public async Task<List<Ticket>> GetByUserAsync(Guid userId)
+    {
+        var results = await WithEffectiveStatus(
+                _context.Tickets
+                    .AsNoTracking()
+                    .Where(x => x.UserId == userId))
+            .OrderByDescending(x => x.Ticket.CreatedAt)
+            .ToListAsync();
+
+        return results.Select(ApplyEffectiveStatus).ToList();
+    }
 
     public async Task<Ticket> CreateAsync(Guid queueId, Guid userId, string ticketPrefix)
     {

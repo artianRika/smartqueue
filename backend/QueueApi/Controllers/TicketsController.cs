@@ -79,6 +79,26 @@ public class TicketsController : ControllerBase
 
         return Ok(await MapTicketAsync(ticket));
     }
+    
+    // GET: api/tickets/me
+    [HttpGet("me")]
+    public async Task<IActionResult> GetMyTickets()
+    {
+        var profileResult = await this.RequireProfileAsync(_profiles);
+
+        if (profileResult.Result is not null)
+            return profileResult.Result;
+
+        var user = profileResult.Value!;
+
+        var tickets = await _tickets.GetByUserAsync(user.Id);
+
+        var userName = $"{user.FirstName} {user.LastName}".Trim();
+
+        return Ok(tickets
+            .Select(ticket => TicketResponse.From(ticket, userName))
+            .ToList());
+    }
 
     // GET: api/tickets/{id}/position
     [HttpGet("{id:guid}/position")]
