@@ -27,11 +27,18 @@ interface StaffTicket {
   status: "Called" | "Serving";
 }
 
+interface WaitingTicket {
+  id: string;
+  ticketCode: string;
+  createdAt: string;
+}
+
 export interface StaffQueueData {
   counter: StaffCounter;
   queue: StaffQueue;
   estimate: WaitEstimate;
   currentTicket: StaffTicket | null;
+  waitingTickets: WaitingTicket[];
 }
 
 async function staffRequest(
@@ -65,20 +72,27 @@ export async function getStaffQueue(counterId: string, token: string): Promise<S
     await staffRequest(`/api/counters/${counterId}`, token)
   ).json();
   const queuePath = `/api/queues/${counter.queueId}`;
-  const [queueResponse, estimateResponse, calledResponse, servingResponse] = await Promise.all([
+  const [queueResponse, estimateResponse, calledResponse, servingResponse, waitingResponse] = await Promise.all([
     staffRequest(queuePath, token),
     staffRequest(`${queuePath}/wait-estimate`, token),
     staffRequest(`${queuePath}/tickets?status=Called`, token),
     staffRequest(`${queuePath}/tickets?status=Serving`, token),
+    staffRequest(`${queuePath}/tickets?status=Waiting`, token),
   ]);
-  const [queue, estimate, called, serving]: [StaffQueue, WaitEstimate, StaffTicket[], StaffTicket[]] =
-    await Promise.all([queueResponse.json(), estimateResponse.json(), calledResponse.json(), servingResponse.json()]);
+  const [queue, estimate, called, serving, waitingTickets]: [StaffQueue, WaitEstimate, StaffTicket[], StaffTicket[], WaitingTicket[]] =
+    await Promise.all([
+      queueResponse.json(),
+      estimateResponse.json(),
+      calledResponse.json(),
+      servingResponse.json(),
+      waitingResponse.json(),
+    ]);
 
   const currentTicket = serving.find((ticket) => ticket.counterId === counter.id)
     ?? called.find((ticket) => ticket.counterId === counter.id)
     ?? null;
 
-  return { counter, queue, estimate, currentTicket };
+  return { counter, queue, estimate, currentTicket, waitingTickets };
 }
 
 export async function callNextTicket(counterId: string, token: string): Promise<void> {

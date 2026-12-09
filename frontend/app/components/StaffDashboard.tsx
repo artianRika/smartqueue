@@ -23,6 +23,12 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -80,8 +86,9 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
               {data.counter.name} · Counter {data.counter.isOpen ? "open" : "closed"}
             </p>
             <p className="mt-1 text-sm text-gray-600">
-              {data.estimate.waitingCount} waiting
-              {data.estimate.estimatedWaitMinutes !== null && ` · Est. wait ${data.estimate.estimatedWaitMinutes} min`}
+              {data.estimate.waitingCount} waiting · {data.estimate.estimatedWaitMinutes === null
+                ? "Wait estimate unavailable"
+                : `Est. wait ${data.estimate.estimatedWaitMinutes} min`}
             </p>
           </div>
           <button
@@ -133,6 +140,28 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
                 Call Next Ticket
               </button>
             </div>
+          )}
+        </section>
+      )}
+      {data && (
+        <section aria-labelledby="waiting-tickets-title" className="rounded-xl border border-gray-200 bg-white p-6 shadow-md">
+          <h2 id="waiting-tickets-title" className="text-lg font-semibold text-gray-900">Waiting tickets</h2>
+          {data.waitingTickets.length === 0 ? (
+            <p className="mt-3 text-sm text-gray-600">No visitors are waiting.</p>
+          ) : (
+            <ol className="mt-2 list-decimal divide-y divide-gray-100 pl-5 text-sm marker:text-gray-500">
+              {data.waitingTickets.map((ticket) => {
+                const minutes = Math.max(0, Math.floor((now - Date.parse(ticket.createdAt)) / 60_000));
+                return (
+                  <li key={ticket.id} className="py-3 pl-1">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="font-semibold text-gray-900">{ticket.ticketCode}</span>
+                      <span className="text-gray-600">{minutes === 0 ? "Waited less than 1 min" : `Waited ${minutes} min`}</span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </section>
       )}
