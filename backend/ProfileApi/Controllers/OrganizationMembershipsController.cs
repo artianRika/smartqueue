@@ -145,73 +145,113 @@ public class OrganizationMembershipsController : ControllerBase
     // OrganizationAdmin can add Staff to own organization
     // SuperAdmin can assign any organization role except SuperAdmin
     [HttpPost]
-    public async Task<IActionResult> Create(
-        [FromBody] CreateMembershipRequest request)
+public async Task<IActionResult> Create(
+    [FromBody] CreateMembershipRequest request)
+{
+    if (request.Role is not UserRole role ||
+        !Enum.IsDefined(role) ||
+        role == UserRole.SuperAdmin)
     {
-        if (request.Role is not UserRole role ||
-            !Enum.IsDefined(role) || role == UserRole.SuperAdmin)
-        {
-            return BadRequest("Invalid organization role.");
-        }
+        return BadRequest("Invalid organization role.");
+    }
 
-        var currentUser = await GetCurrentUserAsync();
+    var currentUser = await GetCurrentUserAsync();
 
-        if (currentUser is null)
+    if (currentUser is null)
+        return Forbid();
+
+    var isSuperAdmin = currentUser.Role == UserRole.SuperAdmin;
+
+    if (!isSuperAdmin)
+    {
+        if (role != UserRole.Staff)
             return Forbid();
 
-        var isSuperAdmin = currentUser.Role == UserRole.SuperAdmin;
-
-        if (!isSuperAdmin)
-        {
-            if (role != UserRole.Staff)
-                return Forbid();
-
-            if (!await CanManageOrganizationAsync(request.OrganizationId))
-                return Forbid();
-        }
-
-        if (!await _repository.UserExistsAsync(request.UserId))
-            return NotFound("User not found.");
-
-        if (!await _repository.OrganizationExistsAsync(request.OrganizationId))
-            return NotFound("Organization not found.");
-
-        if (await _repository.MembershipExistsAsync(
-                request.UserId,
-                request.OrganizationId))
-        {
-            return Conflict("User already belongs to this organization.");
-        }
-
-        var membership = new OrganizationMembership
-        {
-            UserId = request.UserId,
-            OrganizationId = request.OrganizationId,
-            Role = role,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        try
-        {
-            await _repository.CreateAsync(membership);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-            {
-                SqlState: PostgresErrorCodes.UniqueViolation,
-                ConstraintName: "IX_organization_memberships_UserId_OrganizationId"
-            })
-        {
-            return Conflict("User already belongs to this organization.");
-        }
-
-        var created = await _repository.GetByIdAsync(membership.Id);
-
-        return CreatedAtAction(
-            nameof(GetById),
-            new { id = membership.Id },
-            OrganizationMembershipResponse.From(created!)
-        );
+        if (!await CanManageOrganizationAsync(request.OrganizationId))
+            return Forbid();
     }
+
+    // Validate user identification
+    var hasUserId =
+        request.UserId.HasValue &&
+        request.UserId.Value != Guid.Empty;
+
+    var hasEmail =
+        !string.IsNullOrWhiteSpace(request.Email);
+
+    if (hasUserId == hasEmail)
+    {
+        return BadRequest(
+            "Provide either a user ID or an email address.");
+    }
+
+    if (!await _repository.OrganizationExistsAsync(
+            request.OrganizationId))
+    {
+        return NotFound("Organization not found.");
+    }
+
+    // Find the existing user
+    UserProfile? targetUser;
+
+    if (hasEmail)
+    {
+        targetUser = await _userRepository.GetByEmailAsync(
+            request.Email!.Trim());
+    }
+    else
+    {
+        targetUser = await _userRepository.GetByIdAsync(
+            request.UserId!.Value);
+    }
+
+    if (targetUser is null)
+    {
+        return NotFound(
+            "User not found. The user must have a SmartQueue profile.");
+    }
+
+    // Check existing membership
+    if (await _repository.MembershipExistsAsync(
+            targetUser.Id,
+            request.OrganizationId))
+    {
+        return Conflict(
+            "User already belongs to this organization.");
+    }
+
+    var membership = new OrganizationMembership
+    {
+        UserId = targetUser.Id,
+        OrganizationId = request.OrganizationId,
+        Role = role,
+        CreatedAt = DateTime.UtcNow
+    };
+
+    try
+    {
+        await _repository.CreateAsync(membership);
+    }
+    catch (DbUpdateException exception)
+        when (exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName:
+                "IX_organization_memberships_UserId_OrganizationId"
+        })
+    {
+        return Conflict(
+            "User already belongs to this organization.");
+    }
+
+    var created = await _repository.GetByIdAsync(membership.Id);
+
+    return CreatedAtAction(
+        nameof(GetById),
+        new { id = membership.Id },
+        OrganizationMembershipResponse.From(created!)
+    );
+}
 
     // PUT: api/OrganizationMemberships/{id}/role
     // SuperAdmin only

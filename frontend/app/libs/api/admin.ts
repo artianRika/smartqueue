@@ -126,30 +126,28 @@ export async function getOrganizationStaff(
 // Add an existing user profile to the organization as Staff.
 // The target user must already exist in UserProfiles.
 export async function addOrganizationStaff(
-  userId: string,
-  organizationId: string,
-  token: string
+    email: string,
+    organizationId: string,
+    token: string
 ): Promise<OrganizationMembership> {
   const res = await fetchProfileApi(
-    "/api/OrganizationMemberships",
-    {
-      method: "POST",
-      body: JSON.stringify({
-        userId,
-        organizationId,
-        role: STAFF_ROLE,
-      }),
-    },
-    token
+      "/api/OrganizationMemberships",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          email: email.trim(),
+          organizationId,
+          role: 1
+        })
+      },
+      token
   );
 
   if (!res.ok) {
-    throw new Error(
-      `Failed to add staff member: ${await getErrorMessage(res)}`
-    );
+    throw new Error(await res.text());
   }
 
-  return (await res.json()) as OrganizationMembership;
+  return await res.json();
 }
 
 // Remove a Staff membership from the organization.

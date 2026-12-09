@@ -24,7 +24,7 @@ export default function Dashboard() {
                 return;
             }
 
-            // console.log("Clerk JWT:", token);
+            console.log("Clerk JWT:", token);
         } catch (error) {
             console.error("Failed to retrieve JWT:", error);
         }

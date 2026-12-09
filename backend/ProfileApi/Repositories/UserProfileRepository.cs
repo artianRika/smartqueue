@@ -37,6 +37,16 @@ public class UserProfileRepository : IUserProfileRepository
             .FirstOrDefaultAsync(x => x.ClerkUserId == clerkUserId);
     }
 
+    public async Task<UserProfile?> GetByEmailAsync(string email)
+    {
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+
+        return await _context.UserProfiles
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.Email.ToLower() == normalizedEmail);
+    }
+    
     public async Task<UserProfile> CreateAsync(UserProfile profile)
     {
         _context.UserProfiles.Add(profile);

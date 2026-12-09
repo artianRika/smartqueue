@@ -150,13 +150,15 @@ export default function UserProfilePage() {
         );
       }
 
-      const updatedProfile: UserProfile = await response.json();
+      setProfile({
+        ...profile,
+        firstName,
+        lastName,
+      });
 
-      setProfile(updatedProfile);
-      setFullName(
-        `${updatedProfile.firstName} ${updatedProfile.lastName}`.trim()
-      );
+      setFullName(`${firstName} ${lastName}`.trim());
       setSavedMessage(true);
+      
     } catch (err) {
       setError(
         err instanceof Error
