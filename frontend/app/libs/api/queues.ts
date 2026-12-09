@@ -74,25 +74,3 @@ export async function joinQueue(
   const ticket = await res.json();
   return { ticketId: ticket.id };
 }
-
-export async function toggleQueueStatus(
-  queueId: string,
-  status: "open" | "paused",
-  token: string
-): Promise<void> {
-  const isOpen = status === "open";
-
-  const res = await fetchQueueApi(
-    `/api/queues/${queueId}/open`,
-    {
-      method: "PATCH",
-      body: JSON.stringify({ isOpen }),
-    },
-    token
-  );
-
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(`Failed to update queue status: ${errorText || res.statusText}`);
-  }
-}

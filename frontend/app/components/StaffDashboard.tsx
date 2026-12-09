@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { toggleQueueStatus } from "../libs/api/queues";
-import { callNextTicket, getStaffQueue, updateStaffTicket } from "../libs/api/staff";
+import { callNextTicket, getStaffQueue, getStaffWaitingQueue, setStaffCounterOpen, updateStaffTicket } from "../libs/api/staff";
 import type { StaffQueueData } from "../libs/api/staff";
 
 interface StaffDashboardProps {
@@ -11,6 +10,7 @@ interface StaffDashboardProps {
 }
 
 const buttonClass = "rounded-lg border px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50";
+const waitingRefreshIntervalMs = 15_000;
 
 async function requireToken(getToken: StaffDashboardProps["getToken"]) {
   const token = await getToken();
@@ -24,6 +24,7 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now);
+  const queueId = data?.queue.id;
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -46,6 +47,41 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
     void load();
     return () => { active = false; };
   }, [counterId, getToken]);
+
+  useEffect(() => {
+    if (!queueId || busy) return;
+
+    const activeQueueId = queueId;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let inFlight = false;
+
+    async function pollWaitingQueue() {
+      if (signal.aborted || inFlight || document.visibilityState !== "visible") return;
+
+      inFlight = true;
+      try {
+        const token = await requireToken(getToken);
+        if (signal.aborted || document.visibilityState !== "visible") return;
+        const waiting = await getStaffWaitingQueue(activeQueueId, token, signal);
+        if (!signal.aborted) {
+          setData(current => current?.queue.id === activeQueueId ? { ...current, ...waiting } : current);
+        }
+      } catch {
+        // Keep the last successful snapshot and try again on the next poll.
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    const timer = window.setInterval(pollWaitingQueue, waitingRefreshIntervalMs);
+    document.addEventListener("visibilitychange", pollWaitingQueue);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", pollWaitingQueue);
+      controller.abort();
+    };
+  }, [busy, getToken, queueId]);
 
   async function refresh(action?: (token: string) => Promise<void>) {
     setBusy(true);
@@ -84,6 +120,7 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
             <h2 className="text-2xl font-bold text-gray-900">{data.queue.name}</h2>
             <p className="mt-1 text-sm text-gray-600">
               {data.counter.name} · Counter {data.counter.isOpen ? "open" : "closed"}
+              {!data.estimate.isOpen && " · Queue paused"}
             </p>
             <p className="mt-1 text-sm text-gray-600">
               {data.estimate.waitingCount} waiting · {data.estimate.estimatedWaitMinutes === null
@@ -94,10 +131,10 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
           <button
             type="button"
             disabled={busy}
-            onClick={() => refresh(token => toggleQueueStatus(data.queue.id, data.queue.isOpen ? "paused" : "open", token))}
+            onClick={() => refresh(token => setStaffCounterOpen(data.counter.id, !data.counter.isOpen, token))}
             className={`${buttonClass} border-gray-300 bg-gray-50 text-gray-800`}
           >
-            {data.queue.isOpen ? "Pause Queue" : "Resume Queue"}
+            {data.counter.isOpen ? "Close Counter" : "Open Counter"}
           </button>
         </section>
       )}
@@ -130,10 +167,10 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
             </div>
           ) : (
             <div className="flex flex-col items-center gap-4 py-8">
-              <p className="text-sm text-gray-500">{data.queue.isOpen ? "No active ticket at this counter." : "The queue is paused."}</p>
+              <p className="text-sm text-gray-500">{data.estimate.isOpen ? "No active ticket at this counter." : "The queue is paused."}</p>
               <button
                 type="button"
-                disabled={busy || !data.queue.isOpen || !data.counter.isOpen}
+                disabled={busy || !data.estimate.isOpen || !data.counter.isOpen}
                 onClick={() => refresh(token => callNextTicket(counterId, token))}
                 className={`${buttonClass} border-transparent bg-sky-700 text-white`}
               >
