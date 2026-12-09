@@ -168,3 +168,35 @@ On the first automatic run, apps using older tags such as `mvp-2` get one
 baseline deployment. A manual run on `main` can deploy a single backend
 service, the messaging pair, or all three. The run summary records image
 tags and Azure revision names.
+
+## Configure a deployment from GitHub Actions
+
+CI checks Terraform formatting and validates the configuration on pull requests
+and pushes to `main` or `develop`. The validation job runs without Azure credentials.
+
+The **Configure Azure deployment** workflow runs manually from `main`. Create
+an `azure-setup` GitHub environment restricted to `main` and federate its Azure
+identity with GitHub OIDC. Set `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
+`AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, and `AZURE_KEY_VAULT_NAME` as
+environment variables. The resource group and vault names come from Terraform's
+`resource_group_name` and `key_vault_name` outputs.
+
+Grant the setup identity **Key Vault Secrets Officer** on the project vault if
+it will sync secrets. Grant it **Reader** on the existing API apps and
+**Container Apps Jobs Operator** on the jobs it will run.
+
+1. Apply the Terraform foundation to create the vault. When running secret
+   setup, store `PROFILE_API_DATABASE`, `QUEUE_API_DATABASE`, and
+   `CLERK_SECRET_KEY` as GitHub environment secrets. Use the complete
+   PostgreSQL connection strings and the Clerk key for this environment.
+   Run `sync-secrets` to write the three values to Key Vault. Run it again
+   when those values change.
+2. Deploy the apps and enable the desired jobs in Terraform. Run
+   `bootstrap-superadmin` after a fresh database is provisioned. The workflow
+   waits for ProfileApi health and for the bootstrap job to succeed.
+3. For synthetic data, run `seed-demo` or `bootstrap-and-seed`. The configured
+   demo staff user must already have a SmartQueue profile. The workflow checks
+   both APIs and runs the ProfileApi seed before the QueueApi seed.
+
+Terraform applies still use the existing state. Migrate that state to a shared
+backend before adding Terraform apply to GitHub Actions.

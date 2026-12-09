@@ -1,0 +1,58 @@
+name: Configure Azure deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Setup operation to run
+        type: choice
+        required: true
+        default: bootstrap-superadmin
+        options:
+          - sync-secrets
+          - bootstrap-superadmin
+          - seed-demo
+          - bootstrap-and-seed
+
+jobs:
+  setup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: azure-setup
+    concurrency:
+      group: smartqueue-azure-backend
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_KEY_VAULT_NAME: ${{ vars.AZURE_KEY_VAULT_NAME }}
+
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sync secrets to Key Vault
+        if: inputs.operation == 'sync-secrets'
+        env:
+          PROFILE_API_DATABASE: ${{ secrets.PROFILE_API_DATABASE }}
+          QUEUE_API_DATABASE: ${{ secrets.QUEUE_API_DATABASE }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+        run: bash infrastructure/scripts/azure-setup.sh sync-secrets
+
+      - name: Run provisioning jobs
+        if: inputs.operation != 'sync-secrets'
+        env:
+          SETUP_OPERATION: ${{ inputs.operation }}
+        run: bash infrastructure/scripts/azure-setup.sh "$SETUP_OPERATION"
