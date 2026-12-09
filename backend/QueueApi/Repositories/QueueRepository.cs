@@ -87,6 +87,19 @@ public class QueueRepository : IQueueRepository
 
     public async Task<Queue> CreateAsync(Queue queue)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        // Use the same transaction lock as ProfileApi when it deletes the organization.
+        await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT pg_advisory_xact_lock(hashtextextended('smartqueue.organization:' || CAST({queue.OrganizationId} AS text), 0))
+            """);
+
+        var organizationExists = await _context.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM profile.organizations WHERE "Id" = {queue.OrganizationId}) AS "Value"
+            """).SingleAsync();
+
+        if (!organizationExists)
+            throw new ConflictException("The organization no longer exists.");
+
         var nameTaken = await _context.Queues.AnyAsync(x =>
             x.OrganizationId == queue.OrganizationId &&
             x.Name == queue.Name);
@@ -103,6 +116,7 @@ public class QueueRepository : IQueueRepository
 
         _context.Queues.Add(queue);
         await RepositorySave.SaveChangesAsync(_context);
+        await transaction.CommitAsync();
 
         return queue;
     }
