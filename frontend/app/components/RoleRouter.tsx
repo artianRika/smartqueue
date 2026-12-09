@@ -93,7 +93,7 @@ export default function RoleRouter({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <Navbar dashboard={dashboard} />
+      <Navbar/>
       {page}
     </>
   );
