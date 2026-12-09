@@ -62,11 +62,6 @@ export interface Ticket {
   createdAt: string;
 }
 
-export interface StaffQueueData {
-  queue: ServiceQueue;
-  currentTicket?: Ticket | null;
-}
-
 export interface QRCheckInResult {
   success: boolean;
   ticketId: string;

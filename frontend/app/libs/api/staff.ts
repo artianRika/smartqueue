@@ -1,129 +1,144 @@
 import { fetchQueueApi } from "./client";
 import { getTicket } from "./tickets";
-import type {
-  StaffQueueData,
-  Ticket,
-  QRCheckInResult,
-  CounterAssignment,
-} from "../types";
+import type { CounterAssignment, QRCheckInResult } from "../types";
+
+interface StaffCounter {
+  id: string;
+  queueId: string;
+  name: string;
+  isOpen: boolean;
+}
+
+interface StaffQueue {
+  id: string;
+  name: string;
+}
+
+interface WaitEstimate {
+  isOpen: boolean;
+  waitingCount: number;
+  estimatedWaitMinutes: number | null;
+}
+
+interface StaffTicket {
+  id: string;
+  counterId: string | null;
+  ticketCode: string;
+  status: "Called" | "Serving";
+}
+
+interface WaitingTicket {
+  id: string;
+  ticketCode: string;
+  createdAt: string;
+}
+
+interface StaffWaitingQueue {
+  estimate: WaitEstimate;
+  waitingTickets: WaitingTicket[];
+}
+
+export interface StaffQueueData extends StaffWaitingQueue {
+  counter: StaffCounter;
+  queue: StaffQueue;
+  currentTicket: StaffTicket | null;
+}
+
+async function staffRequest(
+  path: string,
+  token: string,
+  options?: RequestInit,
+  allowNotFound = false,
+): Promise<Response> {
+  const response = await fetchQueueApi(path, options, token);
+  if (!response.ok && !(allowNotFound && response.status === 404)) {
+    throw new Error((await response.text()) || `Queue API request failed (${response.status}).`);
+  }
+  return response;
+}
 
 export async function getActiveCounterAssignment(
   staffUserId: string,
-  token: string
+  token: string,
 ): Promise<CounterAssignment | null> {
-  const res = await fetchQueueApi(
+  const response = await staffRequest(
     `/api/counter-assignments/active?staffUserId=${encodeURIComponent(staffUserId)}`,
-    {},
-    token
+    token,
+    undefined,
+    true,
   );
-
-  if (res.status === 404) {
-    return null;
-  }
-
-  if (!res.ok) {
-    const errorText = await res.text();
-    throw new Error(
-      `Failed to fetch counter assignment: ${errorText || res.statusText}`
-    );
-  }
-
-  return (await res.json()) as CounterAssignment;
+  return response.status === 404 ? null : response.json();
 }
 
-export async function getStaffQueue(counterId: string): Promise<StaffQueueData> {
-  const counterRes = await fetchQueueApi(`/api/counters/${counterId}`);
-  if (!counterRes.ok) throw new Error("Counter not found.");
-  const counter = await counterRes.json();
-
-  const queueRes = await fetchQueueApi(`/api/queues/${counter.queueId}`);
-  const queueData = queueRes.ok ? await queueRes.json() : { id: counter.queueId, name: "Queue", isOpen: true, description: "" };
-
-  const waitingRes = await fetchQueueApi(`/api/queues/${counter.queueId}/tickets?status=Waiting`);
-  const waitingTickets = waitingRes.ok ? await waitingRes.json() : [];
-
-  const ticketRes = await fetchQueueApi(`/api/queues/${counter.queueId}/tickets?status=Called`);
-  const calledTickets = ticketRes.ok ? await ticketRes.json() : [];
-  const currentTicketData = calledTickets.length > 0 ? calledTickets[0] : null;
-
-  return {
-    queue: {
-      id: queueData.id,
-      name: queueData.name,
-      description: queueData.description || "",
-      status: queueData.isOpen ? "open" : "paused",
-      waiting: waitingTickets.length,
-      estimatedWaitMin: waitingTickets.length * 3,
-      ticketPrefix: queueData.ticketPrefix || "A",
-    },
-    currentTicket: currentTicketData
-      ? {
-          id: currentTicketData.id,
-          number: currentTicketData.ticketNumber,
-          serviceId: counter.queueId,
-          serviceName: queueData.name,
-          status: "Called",
-          positionAhead: 0,
-          estimatedWaitMin: 0,
-          counterId: counter.name,
-          signedQrPayload: currentTicketData.signedPayload || `SQ-SIG-${currentTicketData.id.toUpperCase()}`,
-          notificationLeadTime: 3,
-          createdAt: currentTicketData.createdAt || new Date().toISOString(),
-        }
-      : null,
-  };
+export async function getStaffWaitingQueue(
+  queueId: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<StaffWaitingQueue> {
+  const queuePath = `/api/queues/${queueId}`;
+  const [estimateResponse, waitingResponse] = await Promise.all([
+    staffRequest(`${queuePath}/wait-estimate`, token, { signal }),
+    staffRequest(`${queuePath}/tickets?status=Waiting`, token, { signal }),
+  ]);
+  const [estimate, waitingTickets]: [WaitEstimate, WaitingTicket[]] = await Promise.all([
+    estimateResponse.json(),
+    waitingResponse.json(),
+  ]);
+  return { estimate, waitingTickets };
 }
 
-export async function callNextTicket(counterId: string): Promise<{ ticket: Ticket }> {
-  const res = await fetchQueueApi(`/api/counters/${counterId}/tickets/call-next`, {
-    method: "POST",
+export async function getStaffQueue(counterId: string, token: string): Promise<StaffQueueData> {
+  const counter: StaffCounter = await (
+    await staffRequest(`/api/counters/${counterId}`, token)
+  ).json();
+  const queuePath = `/api/queues/${counter.queueId}`;
+  const [queueResponse, calledResponse, servingResponse, waiting] = await Promise.all([
+    staffRequest(queuePath, token),
+    staffRequest(`${queuePath}/tickets?status=Called`, token),
+    staffRequest(`${queuePath}/tickets?status=Serving`, token),
+    getStaffWaitingQueue(counter.queueId, token),
+  ]);
+  const [queue, called, serving]: [StaffQueue, StaffTicket[], StaffTicket[]] =
+    await Promise.all([
+      queueResponse.json(),
+      calledResponse.json(),
+      servingResponse.json(),
+    ]);
+
+  const currentTicket = serving.find((ticket) => ticket.counterId === counter.id)
+    ?? called.find((ticket) => ticket.counterId === counter.id)
+    ?? null;
+
+  return { counter, queue, currentTicket, ...waiting };
+}
+
+export async function callNextTicket(counterId: string, token: string): Promise<void> {
+  await staffRequest(`/api/counters/${counterId}/tickets/call-next`, token, { method: "POST" });
+}
+
+export async function setStaffCounterOpen(counterId: string, isOpen: boolean, token: string): Promise<void> {
+  await staffRequest(`/api/counters/${counterId}/open`, token, {
+    method: "PATCH",
+    body: JSON.stringify({ isOpen }),
   });
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(err || "No waiting tickets available in this queue.");
-  }
-  const ticket = await res.json();
-  return {
-    ticket: {
-      id: ticket.id,
-      number: ticket.ticketNumber,
-      serviceId: ticket.queueId,
-      serviceName: "Queue",
-      status: "Called",
-      positionAhead: 0,
-      estimatedWaitMin: 0,
-      counterId,
-      signedQrPayload: ticket.signedPayload || `SQ-SIG-${ticket.id.toUpperCase()}`,
-      notificationLeadTime: 3,
-      createdAt: ticket.createdAt || new Date().toISOString(),
-    },
-  };
 }
 
-export async function markTicketServed(ticketId: string): Promise<{ success: boolean }> {
-  const startRes = await fetchQueueApi(`/api/tickets/${ticketId}/start`, { method: "PATCH" });
-  if (!startRes.ok) throw new Error("Failed to start service.");
-
-  const completeRes = await fetchQueueApi(`/api/tickets/${ticketId}/complete`, { method: "PATCH" });
-  if (!completeRes.ok) throw new Error("Failed to complete service.");
-
-  return { success: true };
+export async function updateStaffTicket(
+  ticketId: string,
+  action: "start" | "complete" | "no-show",
+  token: string,
+): Promise<void> {
+  await staffRequest(`/api/tickets/${ticketId}/${action}`, token, { method: "PATCH" });
 }
 
-export async function markTicketMissed(ticketId: string): Promise<{ success: boolean }> {
-  const res = await fetchQueueApi(`/api/tickets/${ticketId}/no-show`, { method: "PATCH" });
-  if (!res.ok) throw new Error("Failed to mark ticket as missed.");
-  return { success: true };
-}
-
-export async function verifyAndCheckInTicket(qrPayload: string): Promise<QRCheckInResult> {
+export async function verifyAndCheckInTicket(qrPayload: string, token: string): Promise<QRCheckInResult> {
   try {
-    const ticket = await getTicket(qrPayload);
+    const ticket = await getTicket(qrPayload, token);
     if (ticket) {
       return { success: true, ticketId: ticket.id };
     }
   } catch {
-    // Fallback
+    // The ticket lookup can fail for invalid IDs or inaccessible tickets.
   }
 
   return {
