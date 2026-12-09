@@ -156,7 +156,7 @@ export default function StaffDashboard({ counterId, getToken }: StaffDashboardPr
                   <li key={ticket.id} className="py-3 pl-1">
                     <div className="flex items-center justify-between gap-4">
                       <span className="font-semibold text-gray-900">{ticket.ticketCode}</span>
-                      <span className="text-gray-600">{minutes === 0 ? "Waited less than 1 min" : `Waited ${minutes} min`}</span>
+                      <span className="text-gray-600">{minutes === 0 ? "Less than 1 min" : `${minutes} min`}</span>
                     </div>
                   </li>
                 );
