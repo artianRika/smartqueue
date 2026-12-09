@@ -16,17 +16,20 @@ public class TicketsController : ControllerBase
     private readonly ITicketRepository _tickets;
     private readonly IQueueRepository _queues;
     private readonly ICounterRepository _counters;
+    private readonly ICounterAssignmentRepository _assignments;
     private readonly IProfileLookup _profiles;
 
     public TicketsController(
         ITicketRepository tickets,
         IQueueRepository queues,
         ICounterRepository counters,
+        ICounterAssignmentRepository assignments,
         IProfileLookup profiles)
     {
         _tickets = tickets;
         _queues = queues;
         _counters = counters;
+        _assignments = assignments;
         _profiles = profiles;
     }
 
@@ -116,6 +119,9 @@ public class TicketsController : ControllerBase
 
         var user = profileResult.Value!;
 
+        if (user.Role == OrganizationRoles.SuperAdmin || await _profiles.HasOperationalMembershipAsync(user.Id))
+            return Forbid();
+
         var queue = await _queues.GetByIdAsync(queueId);
 
         if (queue is null)
@@ -149,8 +155,8 @@ public class TicketsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(
-            _profiles, queue.OrganizationId);
+        var forbidden = await this.RequireCounterOperatorAsync(
+            _profiles, _assignments, queue.OrganizationId, counter.Id);
 
         if (forbidden is not null)
             return forbidden;
@@ -200,28 +206,8 @@ public class TicketsController : ControllerBase
     [HttpPatch("{id:guid}/postpone")]
     public async Task<IActionResult> Postpone(Guid id)
     {
-        var existing = await _tickets.GetByIdAsync(id);
-
-        if (existing is null)
-            return NotFound();
-
-        var queue = await _queues.GetByIdAsync(existing.QueueId);
-
-        if (queue is null)
-            return NotFound();
-
-        var forbidden = await this.RequireOwnerOrStaffForOrganizationAsync(
-            _profiles, existing.UserId, queue.OrganizationId);
-
-        if (forbidden is not null)
-            return forbidden;
-
-        var ticket = await _tickets.PostponeAsync(id);
-
-        if (ticket is null)
-            return NotFound();
-
-        return Ok(await MapTicketAsync(ticket));
+        return await TransitionForStaffAsync(
+            id, () => _tickets.PostponeAsync(id), allowOwner: true);
     }
 
     // PATCH: api/tickets/{id}/no-show
@@ -247,11 +233,9 @@ public class TicketsController : ControllerBase
         if (queue is null)
             return NotFound();
 
-        var forbidden = allowOwner
-            ? await this.RequireOwnerOrStaffForOrganizationAsync(
-                _profiles, existing.UserId, queue.OrganizationId)
-            : await this.RequireStaffForOrganizationAsync(
-                _profiles, queue.OrganizationId);
+        var forbidden = await this.RequireCounterOperatorAsync(
+            _profiles, _assignments, queue.OrganizationId, existing.CounterId,
+            allowOwner ? existing.UserId : null);
 
         if (forbidden is not null)
             return forbidden;

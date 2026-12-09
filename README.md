@@ -131,14 +131,16 @@ QueueApi and ProfileApi accept browser requests only from the origins in `Cors:A
 |---|---|
 | Public | `GET /health` |
 | Signed-in | Queue list, queue details, wait estimate, counter list and details, ticket statuses |
-| Any signed-in user with a ProfileApi profile | `POST /api/queues/{id}/tickets` (no `userId` body; profile comes from the Clerk `sub`) |
-| Ticket owner, or staff / OrganizationAdmin for that org, or global SuperAdmin | Ticket details, position, cancel, postpone |
-| Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue ticket list, daily counters, open or close queues and counters, call-next, start, complete, no-show, lookup of a counter's active assignment |
-| OrganizationAdmin for that org, or global SuperAdmin | Create, update, and delete queues and counters, list counter assignments |
-| Assigned staff or staff assigning themselves, OrganizationAdmin for that org, or global SuperAdmin | Look up, create, or end a specific staff member's assignment |
+| Signed-in visitors with a ProfileApi profile | `POST /api/queues/{id}/tickets` (no `userId` body; profile comes from the Clerk `sub`) |
+| Ticket owner, staff / OrganizationAdmin for that org, or global SuperAdmin | Ticket details and position |
+| Ticket owner, staff assigned to the ticket's counter, OrganizationAdmin for that org, or global SuperAdmin | Cancel and postpone tickets, subject to the ticket status |
+| Staff assigned to the counter, OrganizationAdmin for that org, or global SuperAdmin | Open or close counters, call-next, start, complete, no-show |
+| Staff / OrganizationAdmin membership for that org, or global SuperAdmin | Queue ticket list, daily counters, lookup of a counter's active assignment |
+| OrganizationAdmin for that org, or global SuperAdmin | Create, update, and delete queues and counters, open or close queues, list, create, and end counter assignments |
+| Assigned staff, OrganizationAdmin for that org, or global SuperAdmin | Look up a specific staff member's assignment |
 | Signed-in with a profile | `POST /api/signalr/negotiate?ticketId=&queueId=` requires `SignalR:ConnectionString`. Ticket and queue subscriptions use the corresponding permissions above. |
 
-Manual API check after signing in on the frontend (`/dashboard` can log a JWT):
+Manual API check using the current Clerk session token:
 
 For local profile creation, set `CLERK_SECRET_KEY` in `.env` to the secret key
 for the same Clerk instance as `CLERK_AUTHORITY`. ProfileApi uses the signed-in

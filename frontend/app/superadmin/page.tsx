@@ -71,7 +71,7 @@ export default function SuperAdminPage() {
         useState<string | null>(null);
 
     // Membership form
-    const [selectedUserId, setSelectedUserId] = useState("");
+    const [memberEmail, setMemberEmail] = useState("");
     const [selectedOrganizationId, setSelectedOrganizationId] =
         useState("");
 
@@ -81,6 +81,12 @@ export default function SuperAdminPage() {
 
     // User search
     const [search, setSearch] = useState("");
+
+    function selectMembershipOrganization(organizationId: string) {
+        setSelectedOrganizationId(organizationId);
+        setMemberEmail("");
+        setActiveTab("memberships");
+    }
 
     // Redirect unauthenticated users.
     useEffect(() => {
@@ -270,12 +276,12 @@ export default function SuperAdminPage() {
     ) {
         event.preventDefault();
 
-        if (!selectedUserId || !selectedOrganizationId) return;
+        if (!memberEmail.trim() || !selectedOrganizationId) return;
 
         const created = await runAction(
             (token) =>
                 createMembership(
-                    selectedUserId,
+                    memberEmail.trim(),
                     selectedOrganizationId,
                     selectedRole,
                     token
@@ -284,7 +290,7 @@ export default function SuperAdminPage() {
         );
 
         if (created) {
-            setSelectedUserId("");
+            setMemberEmail("");
         }
     }
 
@@ -323,6 +329,12 @@ export default function SuperAdminPage() {
         (membership) =>
             membership.role === UserRole.OrganizationAdmin
     ).length;
+    const selectedOrganization = organizations.find(
+        organization => organization.id === selectedOrganizationId,
+    );
+    const organizationMembers = memberships.filter(
+        membership => membership.organizationId === selectedOrganizationId,
+    );
 
     if (!isLoaded || !isSignedIn || loading) {
         return (
@@ -551,6 +563,14 @@ export default function SuperAdminPage() {
                                         <td className="py-4">
                                             <div className="flex justify-end gap-4">
                                                 <button
+                                                    type="button"
+                                                    onClick={() => selectMembershipOrganization(organization.id)}
+                                                    disabled={saving}
+                                                    className="whitespace-nowrap text-blue-600 hover:text-blue-800"
+                                                >
+                                                    Manage members
+                                                </button>
+                                                <button
                                                     onClick={() =>
                                                         handleEditOrganization(organization)
                                                     }
@@ -691,67 +711,38 @@ export default function SuperAdminPage() {
                     <section className="space-y-6">
 
                         <div className="rounded-xl border border-gray-200 bg-white p-6">
-                            <h2 className="mb-2 text-lg font-semibold">
-                                Assign Organization Role
-                            </h2>
-
-                            <p className="mb-5 text-sm text-gray-500">
-                                Assign an existing user as Staff or OrganizationAdmin.
-                            </p>
-
-                            <form
-                                onSubmit={handleCreateMembership}
-                                className="grid gap-4 md:grid-cols-3"
+                            <label htmlFor="members-organization" className="mb-2 block text-sm font-medium">
+                                Organization
+                            </label>
+                            <select
+                                id="members-organization"
+                                className={inputClass}
+                                value={selectedOrganization?.id ?? ""}
+                                onChange={event => selectMembershipOrganization(event.target.value)}
+                                disabled={saving}
                             >
+                                <option value="">Select an organization</option>
+                                {organizations.map(organization => (
+                                    <option key={organization.id} value={organization.id}>{organization.name}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        {selectedOrganization && (
+                        <>
+                        <div className="rounded-xl border border-gray-200 bg-white p-6">
+                            <h2 className="mb-4 text-lg font-semibold">Add a member</h2>
+                            <form onSubmit={handleCreateMembership} className="grid gap-4 md:grid-cols-2">
                                 <div>
-                                    <label className="mb-2 block text-sm font-medium">
-                                        User
-                                    </label>
-
-                                    <select
+                                    <label htmlFor="member-email" className="mb-2 block text-sm font-medium">User email</label>
+                                    <input
+                                        id="member-email"
+                                        type="email"
                                         className={inputClass}
-                                        aria-label="Select user"
-                                        value={selectedUserId}
-                                        onChange={(event) =>
-                                            setSelectedUserId(event.target.value)
-                                        }
+                                        value={memberEmail}
+                                        onChange={event => setMemberEmail(event.target.value)}
                                         required
-                                    >
-                                        <option value="">Select a user</option>
-
-                                        {users.map((user) => (
-                                            <option key={user.id} value={user.id}>
-                                                {user.firstName} {user.lastName} — {user.email}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-
-                                <div>
-                                    <label className="mb-2 block text-sm font-medium">
-                                        Organization
-                                    </label>
-
-                                    <select
-                                        className={inputClass}
-                                        aria-label="Select organization"
-                                        value={selectedOrganizationId}
-                                        onChange={(event) =>
-                                            setSelectedOrganizationId(event.target.value)
-                                        }
-                                        required
-                                    >
-                                        <option value="">Select an organization</option>
-
-                                        {organizations.map((organization) => (
-                                            <option
-                                                key={organization.id}
-                                                value={organization.id}
-                                            >
-                                                {organization.name}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    />
                                 </div>
 
                                 <div>
@@ -781,14 +772,13 @@ export default function SuperAdminPage() {
                                     </select>
                                 </div>
 
-                                <div className="md:col-span-3">
+                                <div className="md:col-span-2">
                                     <button
                                         type="submit"
                                         className={buttonClass}
                                         disabled={
                                             saving ||
-                                            !selectedUserId ||
-                                            !selectedOrganizationId
+                                            !memberEmail.trim()
                                         }
                                     >
                                         Assign Membership
@@ -799,21 +789,20 @@ export default function SuperAdminPage() {
 
                         <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white p-6">
                             <h2 className="mb-5 text-lg font-semibold">
-                                All Organization Memberships
+                                Members of {selectedOrganization.name}
                             </h2>
 
                             <table className="w-full text-left text-sm">
                                 <thead className="border-b border-gray-200 text-gray-500">
                                 <tr>
                                     <th className="py-3">User</th>
-                                    <th className="py-3">Organization</th>
                                     <th className="py-3">Role</th>
                                     <th className="py-3 text-right">Action</th>
                                 </tr>
                                 </thead>
 
                                 <tbody>
-                                {memberships.map((membership) => (
+                                {organizationMembers.map((membership) => (
                                     <tr
                                         key={membership.id}
                                         className="border-b border-gray-100"
@@ -826,10 +815,6 @@ export default function SuperAdminPage() {
                                             <p className="text-xs text-gray-500">
                                                 {membership.email}
                                             </p>
-                                        </td>
-
-                                        <td className="py-4 pr-4">
-                                            {membership.organizationName}
                                         </td>
 
                                         <td className="py-4 pr-4">
@@ -879,12 +864,14 @@ export default function SuperAdminPage() {
                                 </tbody>
                             </table>
 
-                            {memberships.length === 0 && (
+                            {organizationMembers.length === 0 && (
                                 <p className="py-6 text-center text-sm text-gray-500">
-                                    No organization memberships yet.
+                                    This organization has no members yet.
                                 </p>
                             )}
                         </div>
+                        </>
+                        )}
                     </section>
                 )}
             </div>

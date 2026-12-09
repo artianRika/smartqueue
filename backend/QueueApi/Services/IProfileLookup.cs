@@ -15,5 +15,7 @@ public interface IProfileLookup
     /// </summary>
     Task<string?> GetOrganizationRoleAsync(Guid userId, Guid organizationId);
 
+    Task<bool> HasOperationalMembershipAsync(Guid userId);
+
     Task<IReadOnlyDictionary<Guid, string>> GetUserNamesAsync(IEnumerable<Guid> userIds);
 }

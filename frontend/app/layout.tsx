@@ -1,6 +1,6 @@
 import { ClerkProvider } from "@clerk/nextjs";
-import Navbar from "@/app/components/Navbar";
-import ProfileSync from "@/app/components/ProfileSync";
+import { Suspense } from "react";
+import RoleRouter from "@/app/components/RoleRouter";
 import NotificationProvider from "@/app/components/notifications/NotificationProvider";
 import "./globals.css";
 
@@ -14,9 +14,9 @@ export default function RootLayout({
       <html lang="en">
         <body className="bg-gray-50 text-gray-900 antialiased">
           <NotificationProvider>
-            <ProfileSync />
-            <Navbar />
-            <main>{children}</main>
+            <Suspense fallback={<p role="status" className="p-8 text-center text-gray-600">Loading your dashboard…</p>}>
+              <RoleRouter>{children}</RoleRouter>
+            </Suspense>
           </NotificationProvider>
         </body>
       </html>

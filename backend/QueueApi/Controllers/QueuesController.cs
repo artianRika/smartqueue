@@ -79,8 +79,8 @@ public class QueuesController : ControllerBase
         if (request.OrganizationId == Guid.Empty)
             return BadRequest("A valid organization ID is required.");
 
-        var forbidden = await RequireQueueManagementAsync(
-            request.OrganizationId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, request.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -133,8 +133,8 @@ public class QueuesController : ControllerBase
         if (existing is null)
             return NotFound();
 
-        var forbidden = await RequireQueueManagementAsync(
-            existing.OrganizationId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, existing.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -165,7 +165,7 @@ public class QueuesController : ControllerBase
         if (existing is null)
             return NotFound();
 
-        var forbidden = await this.RequireStaffForOrganizationAsync(
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
             _profiles, existing.OrganizationId);
 
         if (forbidden is not null)
@@ -189,8 +189,8 @@ public class QueuesController : ControllerBase
         if (existing is null)
             return NotFound();
 
-        var forbidden = await RequireQueueManagementAsync(
-            existing.OrganizationId);
+        var forbidden = await this.RequireOrganizationAdministratorAsync(
+            _profiles, existing.OrganizationId);
 
         if (forbidden is not null)
             return forbidden;
@@ -201,28 +201,6 @@ public class QueuesController : ControllerBase
             return NotFound();
 
         return NoContent();
-    }
-
-    // Only OrganizationAdmin and SuperAdmin can manage queues.
-    private async Task<IActionResult?> RequireQueueManagementAsync(
-        Guid organizationId)
-    {
-        var profileResult = await this.RequireProfileAsync(_profiles);
-
-        if (profileResult.Result is not null)
-            return profileResult.Result;
-
-        var role = await _profiles.GetOrganizationRoleAsync(
-            profileResult.Value!.Id,
-            organizationId);
-
-        if (role is OrganizationRoles.OrganizationAdmin
-            or OrganizationRoles.SuperAdmin)
-        {
-            return null;
-        }
-
-        return Forbid();
     }
 
     private static string? NameOrNull(
