@@ -196,7 +196,7 @@ public class CounterAssignmentsController : ControllerBase
             AssignedAt = DateTime.UtcNow
         };
 
-        var created = await _assignments.CreateAsync(assignment);
+        var created = await _assignments.CreateAsync(assignment, queue.OrganizationId);
 
         return CreatedAtAction(
             nameof(GetById),

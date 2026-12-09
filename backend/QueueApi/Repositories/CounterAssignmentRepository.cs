@@ -3,16 +3,19 @@ using QueueApi.Data;
 using QueueApi.Infrastructure;
 using QueueApi.Models;
 using QueueApi.Repositories.Interfaces;
+using QueueApi.Services;
 
 namespace QueueApi.Repositories;
 
 public class CounterAssignmentRepository : ICounterAssignmentRepository
 {
     private readonly QueueDbContext _context;
+    private readonly IProfileLookup _profiles;
 
-    public CounterAssignmentRepository(QueueDbContext context)
+    public CounterAssignmentRepository(QueueDbContext context, IProfileLookup profiles)
     {
         _context = context;
+        _profiles = profiles;
     }
 
     public async Task<List<CounterAssignment>> GetByCounterIdAsync(Guid counterId)
@@ -45,8 +48,18 @@ public class CounterAssignmentRepository : ICounterAssignmentRepository
             .FirstOrDefaultAsync(x => x.Id == id);
     }
 
-    public async Task<CounterAssignment> CreateAsync(CounterAssignment assignment)
+    public async Task<CounterAssignment> CreateAsync(CounterAssignment assignment, Guid organizationId)
     {
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        // Same transaction lock as ProfileApi's membership change and assignment release.
+        await _context.Database.ExecuteSqlInterpolatedAsync($"""
+            SELECT pg_advisory_xact_lock(hashtextextended('smartqueue.counter-assignment:' || CAST({assignment.StaffUserId} AS text), 0))
+            """);
+
+        var role = await _profiles.GetOrganizationRoleAsync(assignment.StaffUserId, organizationId);
+        if (!OrganizationRoles.CanStaffQueue(role))
+            throw new ConflictException("This staff member can no longer be assigned in this organization.");
+
         var counterBusy = await _context.CounterAssignments.AnyAsync(x =>
             x.CounterId == assignment.CounterId &&
             x.EndedAt == null);
@@ -63,6 +76,7 @@ public class CounterAssignmentRepository : ICounterAssignmentRepository
 
         _context.CounterAssignments.Add(assignment);
         await RepositorySave.SaveChangesAsync(_context);
+        await transaction.CommitAsync();
 
         return assignment;
     }
