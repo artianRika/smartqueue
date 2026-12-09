@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 import { verifyAndCheckInTicket } from "../libs/api/staff";
 
 interface QRScannerModalProps {
@@ -14,6 +15,7 @@ export default function QRScannerModal({
   onClose,
   onCheckInSuccess,
 }: QRScannerModalProps) {
+  const { getToken } = useAuth();
   const [manualCode, setManualCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -26,7 +28,12 @@ export default function QRScannerModal({
     setErrorMsg(null);
 
     try {
-      const result = await verifyAndCheckInTicket(codeToVerify);
+      const token = await getToken();
+      if (!token) {
+        setErrorMsg("Please sign in again to look up this ticket.");
+        return;
+      }
+      const result = await verifyAndCheckInTicket(codeToVerify, token);
       if (result.success) {
         onCheckInSuccess(result.ticketId);
         onClose();

@@ -1,160 +1,141 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import type { ServiceQueue, Ticket } from "@/app/libs/types";
-import { toggleQueueStatus } from "@/app/libs/api/queues";
-import { callNextTicket, markTicketServed, markTicketMissed, getStaffQueue } from "@/app/libs/api/staff";
+import { useEffect, useState } from "react";
+import { toggleQueueStatus } from "../libs/api/queues";
+import { callNextTicket, getStaffQueue, updateStaffTicket } from "../libs/api/staff";
+import type { StaffQueueData } from "../libs/api/staff";
 
-export default function StaffDashboard({ serviceId }: { serviceId: string }) {
-  const [queue, setQueue] = useState<ServiceQueue | null>(null);
-  const [currentTicket, setCurrentTicket] = useState<Ticket | null>(null);
+interface StaffDashboardProps {
+  counterId: string;
+  getToken: () => Promise<string | null>;
+}
+
+const buttonClass = "rounded-lg border px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50";
+
+async function requireToken(getToken: StaffDashboardProps["getToken"]) {
+  const token = await getToken();
+  if (!token) throw new Error("Please sign in again to manage the counter.");
+  return token;
+}
+
+export default function StaffDashboard({ counterId, getToken }: StaffDashboardProps) {
+  const [data, setData] = useState<StaffQueueData | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    async function loadData() {
+    let active = true;
+    async function load() {
       try {
-        const data = await getStaffQueue(serviceId);
-        setQueue(data.queue);
-        setCurrentTicket(data.currentTicket || null);
+        const token = await requireToken(getToken);
+        const result = await getStaffQueue(counterId, token);
+        if (active) setData(result);
       } catch (error) {
-        console.error("Failed to load staff queue data", error);
+        if (active) setError(error instanceof Error ? error.message : "Could not load the counter.");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
-    loadData();
-  }, [serviceId]);
+    void load();
+    return () => { active = false; };
+  }, [counterId, getToken]);
 
-  async function handleCallNext() {
+  async function refresh(action?: (token: string) => Promise<void>) {
     setBusy(true);
+    setError("");
     try {
-      const result = await callNextTicket(serviceId);
-      setCurrentTicket(result.ticket);
-      if (queue) {
-        setQueue({ ...queue, waiting: Math.max(0, (queue.waiting ?? 0) - 1) });
+      const token = await requireToken(getToken);
+      try {
+        await action?.(token);
+      } catch (error) {
+        setError(error instanceof Error ? error.message : "Could not update the counter.");
       }
+      setData(await getStaffQueue(counterId, token));
     } catch (error) {
-      console.error("Failed to call next ticket", error);
+      setData(null);
+      setError(error instanceof Error ? error.message : "Could not load the counter.");
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleServed() {
-    if (!currentTicket) return;
-    setBusy(true);
-    try {
-      await markTicketServed(currentTicket.id);
-      setCurrentTicket(null);
-    } catch (error) {
-      console.error("Failed to mark ticket served", error);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleMissed() {
-    if (!currentTicket) return;
-    setBusy(true);
-    try {
-      await markTicketMissed(currentTicket.id);
-      setCurrentTicket(null);
-    } catch (error) {
-      console.error("Failed to mark ticket missed", error);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function handleTogglePause() {
-    if (!queue) return;
-    const newStatus = queue.status === "paused" ? "open" : "paused";
-    try {
-      const updated = await toggleQueueStatus(queue.id, newStatus);
-      setQueue(updated);
-    } catch (error) {
-      console.error("Failed to update queue status", error);
-    }
+  function changeTicket(action: "start" | "complete" | "no-show") {
+    const ticket = data?.currentTicket;
+    if (ticket) void refresh(token => updateStaffTicket(ticket.id, action, token));
   }
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center py-16">
-        <p className="text-sm font-medium text-gray-500 animate-pulse">Loading staff dashboard...</p>
-      </div>
-    );
+    return <p className="py-16 text-center text-sm text-gray-500">Loading staff dashboard…</p>;
   }
 
-  const isPaused = queue?.status === "paused";
-
   return (
-    <div className="w-full max-w-2xl mx-auto flex flex-col gap-6">
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6 flex items-center justify-between">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">Counter Control Panel</span>
-          <h1 className="text-2xl font-bold text-gray-900 mt-1">{queue?.name || "Service Queue"}</h1>
-          <p className="text-sm text-gray-600 mt-1">
-            {queue?.waiting || 0} visitors waiting • Est. wait ~{queue?.estimatedWaitMin || 0} min
-          </p>
-        </div>
-
-        <button
-          onClick={handleTogglePause}
-          className={`px-4 py-2 text-sm font-medium rounded-lg border transition-colors cursor-pointer ${
-            isPaused
-              ? "bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100"
-              : "bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100"
-          }`}
-        >
-          {isPaused ? "Resume Queue" : "Pause Queue"}
-        </button>
-      </div>
-
-      <div className="bg-white rounded-xl shadow-md border border-gray-200 p-6 text-center">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-2">
-          Currently Serving at Counter
-        </h2>
-
-        {currentTicket ? (
-          <div className="flex flex-col items-center gap-4 my-4">
-            <span className="text-6xl font-extrabold text-sky-600">{currentTicket.number}</span>
-            <p className="text-sm text-gray-600">Visitor ID: {currentTicket.id.slice(0, 8)}...</p>
-
-            <div className="grid grid-cols-2 gap-3 w-full max-w-md mt-2">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+      {data && (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white p-6 shadow-md">
+          <div>
+            <h2 className="text-2xl font-bold text-gray-900">{data.queue.name}</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              {data.counter.name} · Counter {data.counter.isOpen ? "open" : "closed"}
+            </p>
+            <p className="mt-1 text-sm text-gray-600">
+              {data.estimate.waitingCount} waiting
+              {data.estimate.estimatedWaitMinutes !== null && ` · Est. wait ${data.estimate.estimatedWaitMinutes} min`}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => refresh(token => toggleQueueStatus(data.queue.id, data.queue.isOpen ? "paused" : "open", token))}
+            className={`${buttonClass} border-gray-300 bg-gray-50 text-gray-800`}
+          >
+            {data.queue.isOpen ? "Pause Queue" : "Resume Queue"}
+          </button>
+        </section>
+      )}
+      <button type="button" disabled={busy} onClick={() => refresh()} className={`${buttonClass} self-end border-gray-300 bg-white`}>
+        Refresh counter
+      </button>
+      {data && (
+        <section className="rounded-xl border border-gray-200 bg-white p-6 text-center shadow-md">
+          <h2 className="text-sm font-semibold text-gray-600">Current ticket</h2>
+          {data.currentTicket ? (
+            <div className="my-4 flex flex-col items-center gap-4">
+              <span className="text-6xl font-extrabold text-sky-600">{data.currentTicket.ticketCode}</span>
+              <p className="text-sm text-gray-600">{data.currentTicket.status === "Called" ? "Called" : "In service"}</p>
+              <div className="flex flex-wrap justify-center gap-3">
+                {data.currentTicket.status === "Called" ? (
+                  <>
+                    <button type="button" disabled={busy} onClick={() => changeTicket("start")} className={`${buttonClass} border-transparent bg-emerald-700 text-white`}>
+                      Start Service
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => changeTicket("no-show")} className={`${buttonClass} border-gray-300 bg-gray-50`}>
+                      Mark Missed
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" disabled={busy} onClick={() => changeTicket("complete")} className={`${buttonClass} border-transparent bg-emerald-700 text-white`}>
+                    Complete Service
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-4 py-8">
+              <p className="text-sm text-gray-500">{data.queue.isOpen ? "No active ticket at this counter." : "The queue is paused."}</p>
               <button
-                disabled={busy}
-                onClick={handleServed}
-                className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg shadow-sm transition-colors cursor-pointer text-sm"
+                type="button"
+                disabled={busy || !data.queue.isOpen || !data.counter.isOpen}
+                onClick={() => refresh(token => callNextTicket(counterId, token))}
+                className={`${buttonClass} border-transparent bg-sky-700 text-white`}
               >
-                Mark Served
-              </button>
-              <button
-                disabled={busy}
-                onClick={handleMissed}
-                className="py-2.5 px-4 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-lg border border-gray-300 transition-colors cursor-pointer text-sm"
-              >
-                Mark Missed
+                Call Next Ticket
               </button>
             </div>
-          </div>
-        ) : (
-          <div className="py-8 flex flex-col items-center gap-4">
-            <p className="text-gray-500 text-sm">No ticket currently called at this counter.</p>
-            <button
-              disabled={busy || isPaused}
-              onClick={handleCallNext}
-              className={`py-3 px-8 font-semibold rounded-lg shadow-sm transition-colors cursor-pointer text-base ${
-                isPaused
-                  ? "bg-gray-200 text-gray-400 cursor-not-allowed"
-                  : "bg-sky-600 hover:bg-sky-700 text-white"
-              }`}
-            >
-              {busy ? "Calling..." : "Call Next Ticket"}
-            </button>
-          </div>
-        )}
-      </div>
+          )}
+        </section>
+      )}
     </div>
   );
 }

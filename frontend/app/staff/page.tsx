@@ -148,7 +148,7 @@ export default function StaffPage() {
         )}
 
         {pageStatus === "ready" && counterId && (
-          <StaffDashboard serviceId={counterId} />
+          <StaffDashboard key={counterId} counterId={counterId} getToken={getToken} />
         )}
 
         <QRScannerModal
